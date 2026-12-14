@@ -2,15 +2,10 @@
 
 import React, { useState, useEffect } from "react";
 import {
-  CalendarCheck,
   Plus,
   Sparkles,
-  AlertCircle,
   PauseCircle,
   PlayCircle,
-  XCircle,
-  CreditCard,
-  ShieldAlert,
 } from "lucide-react";
 import { formatINR } from "@/lib/constants";
 
@@ -20,7 +15,6 @@ export default function SubscriptionsPage() {
   const [loading, setLoading] = useState(true);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
 
-  // Form fields
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
   const [billingCycle, setBillingCycle] = useState("MONTHLY");
@@ -96,19 +90,19 @@ export default function SubscriptionsPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 ns-animate-in">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            Subscription Management
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-ink">
+            Subscription <span className="text-accent-major">Management</span>
           </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+          <p className="text-sm text-ink-muted mt-1">
             Track recurring memberships, auto-debits, renewal countdowns, and potential savings.
           </p>
         </div>
 
         <button
           onClick={() => setIsAddModalOpen(true)}
-          className="px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm shadow-emerald-600/30 transition-colors flex items-center space-x-1.5 self-start sm:self-auto"
+          className="ns-btn-primary px-4 py-2 text-xs flex items-center space-x-1.5 self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
           <span>Add Subscription</span>
@@ -116,117 +110,139 @@ export default function SubscriptionsPage() {
       </div>
 
       {/* Summary Metrics */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500">Monthly Subscriptions Burn</span>
-          <div className="text-2xl font-extrabold text-slate-900 dark:text-white mt-2">
-            {formatINR(totalMonthly)} / mo
+      <div className="ns-shell p-5 ns-animate-in ns-delay-1">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="ns-card ns-card-hover p-5">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-accent-major">
+              Monthly Subscriptions Burn
+            </span>
+            <div className="text-2xl font-extrabold text-ink mt-2 tabular-nums">
+              {formatINR(totalMonthly)} / mo
+            </div>
+            <span className="text-[11px] text-ink-subtle mt-1 block tabular-nums">
+              Annual commitment: {formatINR(totalMonthly * 12)}
+            </span>
           </div>
-          <span className="text-[11px] text-slate-400 mt-1 block">
-            Annual commitment: {formatINR(totalMonthly * 12)}
-          </span>
-        </div>
 
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
-          <span className="text-xs font-semibold text-slate-500">Active Services</span>
-          <div className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-2">
-            {subscriptions.filter((s) => s.status === "ACTIVE").length} Active
+          <div className="ns-card ns-card-hover p-5">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-accent-major">
+              Active Services
+            </span>
+            <div className="text-2xl font-extrabold text-accent-major mt-2 tabular-nums">
+              {subscriptions.filter((s) => s.status === "ACTIVE").length} Active
+            </div>
+            <span className="text-[11px] text-ink-subtle mt-1 block">
+              {subscriptions.filter((s) => s.status === "PAUSED").length} Paused
+            </span>
           </div>
-          <span className="text-[11px] text-slate-400 mt-1 block">
-            {subscriptions.filter((s) => s.status === "PAUSED").length} Paused
-          </span>
-        </div>
 
-        <div className="p-5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 shadow-sm flex flex-col justify-between">
-          <div className="flex items-center space-x-2 text-emerald-700 dark:text-emerald-300 text-xs font-bold uppercase tracking-wider">
-            <Sparkles className="w-4 h-4" />
-            <span>AI Subscription Insight</span>
+          <div className="ns-band p-5 flex flex-col justify-between">
+            <div className="flex items-center space-x-2 text-xs font-extrabold uppercase tracking-wider">
+              <Sparkles className="w-4 h-4" />
+              <span>AI Subscription Insight</span>
+            </div>
+            <p className="text-xs mt-2 leading-relaxed opacity-90">
+              Switching monthly streaming plans to an annual or family bundle could save up to{" "}
+              <strong className="underline tabular-nums">
+                {formatINR(Math.round(totalMonthly * 0.25))}/mo
+              </strong>
+              .
+            </p>
           </div>
-          <p className="text-xs text-emerald-900 dark:text-emerald-200 mt-2 leading-relaxed">
-            Switching your monthly streaming plans to an annual or family bundle could save up to{" "}
-            <strong>{formatINR(Math.round(totalMonthly * 0.25))}/mo</strong>.
-          </p>
         </div>
       </div>
 
       {/* Subscriptions Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 ns-animate-in ns-delay-2">
         {loading ? (
-          <div className="col-span-full py-12 text-center text-slate-400 animate-pulse">
+          <div className="col-span-full py-12 text-center text-ink-subtle animate-pulse">
             Loading subscriptions...
           </div>
         ) : subscriptions.length === 0 ? (
-          <div className="col-span-full py-12 text-center text-slate-400">
+          <div className="col-span-full py-12 text-center text-ink-subtle">
             No subscriptions tracked yet.
           </div>
         ) : (
           subscriptions.map((sub) => {
             const nextDate = new Date(sub.nextBillingDate);
-            const daysLeft = Math.ceil((nextDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+            const daysLeft = Math.ceil(
+              (nextDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24)
+            );
+            const isActive = sub.status === "ACTIVE";
 
             return (
-              <div
-                key={sub.id}
-                className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4 hover:shadow-md transition-shadow"
-              >
+              <div key={sub.id} className="ns-card ns-card-hover p-5 space-y-4">
                 <div className="flex items-start justify-between">
                   <div>
-                    <h3 className="font-bold text-base text-slate-900 dark:text-white">
-                      {sub.name}
-                    </h3>
-                    <div className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 mt-0.5">
+                    <h3 className="font-bold text-base text-ink">{sub.name}</h3>
+                    <div className="text-xs font-extrabold text-accent-major mt-0.5 tabular-nums">
                       {formatINR(sub.amount)} / {sub.billingCycle.toLowerCase()}
                     </div>
                   </div>
                   <span
-                    className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded-full ${
-                      sub.status === "ACTIVE"
-                        ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
-                        : "bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300"
+                    className={`text-[10px] uppercase font-bold px-2.5 py-0.5 rounded-full ${
+                      isActive ? "ns-badge" : ""
                     }`}
+                    style={
+                      !isActive
+                        ? {
+                            backgroundColor: "var(--status-warn-bg)",
+                            color: "var(--status-warn)",
+                          }
+                        : undefined
+                    }
                   >
                     {sub.status}
                   </span>
                 </div>
 
-                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 text-xs space-y-1">
+                <div className="p-3.5 rounded-xl bg-elevated border border-[var(--border-subtle)] text-xs space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Next Renewal</span>
-                    <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
-                      {nextDate.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
+                    <span className="text-ink-subtle">Next Renewal</span>
+                    <span className="font-mono font-semibold text-ink">
+                      {nextDate.toLocaleDateString("en-IN", {
+                        day: "numeric",
+                        month: "short",
+                        year: "numeric",
+                      })}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Renewal In</span>
+                    <span className="text-ink-subtle">Renewal In</span>
                     <span
-                      className={`font-bold ${
-                        daysLeft <= 5 ? "text-amber-500 font-semibold" : "text-slate-700 dark:text-slate-300"
-                      }`}
+                      className="font-bold"
+                      style={{
+                        color:
+                          daysLeft <= 5
+                            ? "var(--status-warn)"
+                            : "var(--text-primary)",
+                      }}
                     >
                       {daysLeft > 0 ? `${daysLeft} days` : "Renews today"}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Payment Mode</span>
-                    <span className="font-mono text-slate-700 dark:text-slate-300">
-                      {sub.paymentMethod}
-                    </span>
+                    <span className="text-ink-subtle">Payment Mode</span>
+                    <span className="font-mono text-ink-muted">{sub.paymentMethod}</span>
                   </div>
                 </div>
 
                 <div className="pt-1 flex items-center justify-end">
                   <button
                     onClick={() => handleToggleStatus(sub.id, sub.status)}
-                    className="text-xs font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 flex items-center space-x-1"
+                    className="text-xs font-semibold text-ink-muted hover:text-accent-major flex items-center space-x-1.5 transition-colors"
                   >
-                    {sub.status === "ACTIVE" ? (
+                    {isActive ? (
                       <>
-                        <PauseCircle className="w-3.5 h-3.5 text-amber-500" />
+                        <PauseCircle
+                          className="w-3.5 h-3.5"
+                          style={{ color: "var(--status-warn)" }}
+                        />
                         <span>Pause Tracking</span>
                       </>
                     ) : (
                       <>
-                        <PlayCircle className="w-3.5 h-3.5 text-emerald-500" />
+                        <PlayCircle className="w-3.5 h-3.5 text-accent-major" />
                         <span>Resume</span>
                       </>
                     )}
@@ -240,15 +256,15 @@ export default function SubscriptionsPage() {
 
       {/* Add Subscription Modal */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in">
-          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6">
-            <h3 className="text-base font-bold text-slate-900 dark:text-white mb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1A2130]/75 backdrop-blur-sm">
+          <div className="ns-shell w-full max-w-sm p-6 ns-animate-in">
+            <h3 className="text-base font-bold text-ink mb-3">
               Add New Subscription
             </h3>
 
             <form onSubmit={handleAddSubscription} className="space-y-3 text-xs">
               <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                <label className="block font-bold uppercase tracking-wider text-accent-major mb-1">
                   Service Name *
                 </label>
                 <input
@@ -257,12 +273,12 @@ export default function SubscriptionsPage() {
                   placeholder="e.g. Netflix, Spotify, Gym, Prime"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="ns-input w-full px-3 py-2"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                <label className="block font-bold uppercase tracking-wider text-accent-major mb-1">
                   Amount (₹ INR) *
                 </label>
                 <input
@@ -272,19 +288,19 @@ export default function SubscriptionsPage() {
                   placeholder="649.00"
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="ns-input w-full px-3 py-2 font-bold tabular-nums"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block font-bold uppercase tracking-wider text-accent-major mb-1">
                     Billing Cycle
                   </label>
                   <select
                     value={billingCycle}
                     onChange={(e) => setBillingCycle(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="ns-input w-full px-3 py-2"
                   >
                     <option value="MONTHLY">Monthly</option>
                     <option value="QUARTERLY">Quarterly</option>
@@ -293,13 +309,13 @@ export default function SubscriptionsPage() {
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block font-bold uppercase tracking-wider text-accent-major mb-1">
                     Payment Method
                   </label>
                   <select
                     value={paymentMethod}
                     onChange={(e) => setPaymentMethod(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="ns-input w-full px-3 py-2"
                   >
                     <option value="UPI">UPI AutoPay</option>
                     <option value="CREDIT_CARD">Credit Card</option>
@@ -310,14 +326,14 @@ export default function SubscriptionsPage() {
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                <label className="block font-bold uppercase tracking-wider text-accent-major mb-1">
                   Next Renewal Date
                 </label>
                 <input
                   type="date"
                   value={nextBillingDate}
                   onChange={(e) => setNextBillingDate(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="ns-input w-full px-3 py-2"
                 />
               </div>
 
@@ -325,14 +341,11 @@ export default function SubscriptionsPage() {
                 <button
                   type="button"
                   onClick={() => setIsAddModalOpen(false)}
-                  className="px-4 py-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
+                  className="ns-btn-secondary px-4 py-2 text-xs"
                 >
                   Cancel
                 </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-sm font-semibold"
-                >
+                <button type="submit" className="ns-btn-primary px-5 py-2 text-xs">
                   Save Subscription
                 </button>
               </div>

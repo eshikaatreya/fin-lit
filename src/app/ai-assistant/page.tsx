@@ -6,10 +6,8 @@ import {
   Send,
   Sparkles,
   HelpCircle,
-  TrendingDown,
   CheckCircle2,
   AlertCircle,
-  ArrowRight,
   ShieldCheck,
   Calculator,
 } from "lucide-react";
@@ -42,13 +40,11 @@ export default function AIAssistantPage() {
   const [activeReallocation, setActiveReallocation] = useState<any>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Quick Affordability Calculator state
   const [testAmount, setTestAmount] = useState("");
   const [affordResult, setAffordResult] = useState<any>(null);
   const [evaluating, setEvaluating] = useState(false);
 
   useEffect(() => {
-    // Initial welcome message
     setMessages([
       {
         id: "1",
@@ -156,40 +152,40 @@ You can ask me questions about your spending, test if you can afford upcoming pu
   return (
     <div className="space-y-6">
       {/* Page Title */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-4 ns-animate-in">
         <div>
-          <div className="flex items-center space-x-2 text-emerald-600 dark:text-emerald-400 text-xs font-bold uppercase tracking-wider mb-1">
-            <Sparkles className="w-4 h-4" />
+          <div className="ns-badge inline-flex items-center space-x-1.5 px-3 py-1 text-[11px] uppercase tracking-wider mb-2">
+            <Sparkles className="w-3.5 h-3.5" />
             <span>Personalized Financial Advisor</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            Fin-Lit AI Assistant
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-ink">
+            Fin-Lit <span className="text-accent-major">AI Assistant</span>
           </h1>
         </div>
-        <div className="hidden sm:flex items-center space-x-2 text-xs font-semibold px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
-          <ShieldCheck className="w-4 h-4 text-emerald-500" />
+        <div className="ns-badge hidden sm:inline-flex items-center space-x-2 text-xs px-3.5 py-1.5">
+          <ShieldCheck className="w-4 h-4" />
           <span>Grounded in Deterministic Data</span>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-        {/* Left Column: Quick Interactive Tools & Suggested Prompts */}
-        <div className="space-y-4 lg:col-span-1 order-2 lg:order-1">
-          {/* Quick "Can I Afford It?" Widget */}
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
+        {/* Left Column: Affordability Check & Suggested Queries */}
+        <div className="space-y-4 lg:col-span-1 order-2 lg:order-1 ns-animate-in ns-delay-1">
+          {/* Quick Affordability Calculator */}
+          <div className="ns-shell p-4 space-y-3">
             <div className="flex items-center space-x-2">
-              <Calculator className="w-4 h-4 text-emerald-500" />
-              <h2 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+              <Calculator className="w-4 h-4 text-accent-major" />
+              <h2 className="text-xs font-bold text-accent-major uppercase tracking-wider">
                 Instant Affordability Check
               </h2>
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            <p className="text-[11px] text-ink-subtle leading-relaxed">
               Test an unplanned purchase against your remaining budget and days left.
             </p>
 
-            <form onSubmit={handleAffordabilityCheck} className="space-y-2">
+            <form onSubmit={handleAffordabilityCheck} className="space-y-2.5">
               <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-subtle font-bold text-xs">
                   ₹
                 </span>
                 <input
@@ -197,13 +193,13 @@ You can ask me questions about your spending, test if you can afford upcoming pu
                   placeholder="e.g. 2500"
                   value={testAmount}
                   onChange={(e) => setTestAmount(e.target.value)}
-                  className="w-full pl-7 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="ns-input w-full pl-7 pr-3 py-2 text-xs font-bold tabular-nums"
                 />
               </div>
               <button
                 type="submit"
                 disabled={evaluating || !testAmount}
-                className="w-full py-2 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 dark:bg-emerald-600 dark:hover:bg-emerald-700 rounded-xl transition-colors disabled:opacity-50 shadow-sm"
+                className="ns-btn-primary w-full py-2 text-xs disabled:opacity-50"
               >
                 {evaluating ? "Evaluating..." : "Evaluate Purchase"}
               </button>
@@ -211,31 +207,38 @@ You can ask me questions about your spending, test if you can afford upcoming pu
 
             {affordResult && (
               <div
-                className={`p-3 rounded-xl text-xs space-y-1 border ${
-                  affordResult.isAffordable
-                    ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200"
-                    : "bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200"
-                }`}
+                style={{
+                  backgroundColor: affordResult.isAffordable
+                    ? "var(--badge-bg)"
+                    : "var(--status-danger-bg)",
+                  borderColor: affordResult.isAffordable
+                    ? "var(--badge-border)"
+                    : "var(--status-danger)",
+                }}
+                className="p-3 rounded-xl text-xs space-y-1 border"
               >
-                <div className="font-bold flex items-center space-x-1.5">
+                <div className="font-bold flex items-center space-x-1.5 text-ink">
                   {affordResult.isAffordable ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-accent-major shrink-0" />
                   ) : (
-                    <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
+                    <AlertCircle
+                      className="w-3.5 h-3.5 shrink-0"
+                      style={{ color: "var(--status-danger)" }}
+                    />
                   )}
                   <span>{affordResult.shortReason}</span>
                 </div>
-                <p className="text-[11px] leading-relaxed opacity-90">
+                <p className="text-[11px] leading-relaxed text-ink-muted">
                   {affordResult.detailedAnalysis}
                 </p>
               </div>
             )}
           </div>
 
-          {/* Suggested Natural Language Queries */}
-          <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-2.5">
-            <h2 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider flex items-center space-x-1.5">
-              <HelpCircle className="w-3.5 h-3.5 text-slate-400" />
+          {/* Suggested Queries */}
+          <div className="ns-shell p-4 space-y-2.5">
+            <h2 className="text-xs font-bold text-accent-major uppercase tracking-wider flex items-center space-x-1.5">
+              <HelpCircle className="w-3.5 h-3.5" />
               <span>Suggested Queries</span>
             </h2>
             <div className="space-y-1.5">
@@ -243,7 +246,7 @@ You can ask me questions about your spending, test if you can afford upcoming pu
                 <button
                   key={idx}
                   onClick={() => handleSend(q)}
-                  className="w-full text-left p-2 rounded-lg text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 hover:text-emerald-700 dark:hover:text-emerald-300 border border-transparent hover:border-emerald-200 dark:hover:border-emerald-800/60 transition-colors"
+                  className="ns-card ns-card-hover w-full text-left px-3 py-2 text-[11px] font-medium text-ink-muted hover:text-accent-major"
                 >
                   &ldquo;{q}&rdquo;
                 </button>
@@ -253,23 +256,29 @@ You can ask me questions about your spending, test if you can afford upcoming pu
         </div>
 
         {/* Right Column: Chat Window */}
-        <div className="lg:col-span-3 order-1 lg:order-2 flex flex-col h-[650px] rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+        <div className="ns-shell lg:col-span-3 order-1 lg:order-2 flex flex-col h-[650px] overflow-hidden ns-animate-in ns-delay-2">
           {/* Chat Header */}
-          <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-950/30">
+          <div
+            className="p-4 flex items-center justify-between"
+            style={{ borderBottom: "1px solid var(--border-subtle)" }}
+          >
             <div className="flex items-center space-x-3">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-700 text-white flex items-center justify-center shadow-md shadow-emerald-500/20">
+              <div className="w-9 h-9 rounded-xl bg-[var(--accent-major)] text-[var(--accent-major-text)] flex items-center justify-center shadow-sm">
                 <Bot className="w-5 h-5" />
               </div>
               <div>
-                <div className="font-bold text-sm text-slate-900 dark:text-white">
+                <div className="font-bold text-sm text-ink">
                   Fin-Lit AI Financial Advisor
                 </div>
-                <div className="text-[11px] text-emerald-600 dark:text-emerald-400 flex items-center space-x-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  <span>Online & Context-Grounded</span>
+                <div className="text-[11px] text-accent-major flex items-center space-x-1.5 font-semibold">
+                  <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" />
+                  <span>Online &amp; Context-Grounded</span>
                 </div>
               </div>
             </div>
+            <span className="ns-pill text-[10px] px-2.5 py-1 hidden sm:inline-block">
+              Deterministic + LLM
+            </span>
           </div>
 
           {/* Messages Stream */}
@@ -280,30 +289,30 @@ You can ask me questions about your spending, test if you can afford upcoming pu
                 className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}
               >
                 <div
-                  className={`max-w-[85%] sm:max-w-[75%] rounded-2xl p-4 text-xs sm:text-sm leading-relaxed shadow-sm ${
+                  className={`max-w-[85%] sm:max-w-[75%] rounded-2xl p-4 text-xs sm:text-sm leading-relaxed ${
                     m.role === "user"
-                      ? "bg-slate-900 text-white dark:bg-emerald-600 dark:text-white rounded-tr-none font-medium"
-                      : "bg-slate-100 dark:bg-slate-800/80 text-slate-800 dark:text-slate-100 rounded-tl-none border border-slate-200/60 dark:border-slate-700/60 whitespace-pre-line"
+                      ? "bg-[var(--accent-major)] text-[var(--accent-major-text)] rounded-tr-none font-semibold"
+                      : "ns-card text-ink rounded-tl-none whitespace-pre-line"
                   }`}
                 >
                   {m.content}
 
-                  {/* Reallocation Card inside chat response if recommended */}
                   {m.metadata?.reallocation && (
-                    <div className="mt-3 p-3 rounded-xl bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 text-xs text-slate-800 dark:text-slate-200">
-                      <div className="font-bold text-emerald-700 dark:text-emerald-400 mb-1 flex items-center space-x-1">
+                    <div className="ns-band mt-3 p-3.5 text-xs">
+                      <div className="font-extrabold mb-1 flex items-center space-x-1.5">
                         <Sparkles className="w-3.5 h-3.5" />
                         <span>Interactive Approval Action</span>
                       </div>
-                      <p className="text-[11px] text-slate-500 mb-2">
+                      <p className="text-[11px] opacity-85 mb-2.5">
                         Transfer {formatINR(m.metadata.reallocation.recommendedAmount)} from{" "}
-                        {m.metadata.reallocation.fromCategoryName} to {m.metadata.reallocation.toCategoryName}.
+                        {m.metadata.reallocation.fromCategoryName} to{" "}
+                        {m.metadata.reallocation.toCategoryName}.
                       </p>
                       <button
                         onClick={() => setActiveReallocation(m.metadata.reallocation)}
-                        className="w-full py-1.5 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition-colors shadow-sm"
+                        className="ns-btn-primary w-full py-2 text-xs"
                       >
-                        Review & Authorize Transfer
+                        Review &amp; Authorize Transfer
                       </button>
                     </div>
                   )}
@@ -312,8 +321,8 @@ You can ask me questions about your spending, test if you can afford upcoming pu
             ))}
             {loading && (
               <div className="flex justify-start">
-                <div className="rounded-2xl rounded-tl-none p-4 bg-slate-100 dark:bg-slate-800 text-slate-500 text-xs flex items-center space-x-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+                <div className="ns-card rounded-tl-none p-4 text-ink-muted text-xs flex items-center space-x-2">
+                  <span className="w-2 h-2 rounded-full bg-[var(--accent-major)] animate-ping" />
                   <span>Analyzing financial records and calculating metrics...</span>
                 </div>
               </div>
@@ -322,13 +331,16 @@ You can ask me questions about your spending, test if you can afford upcoming pu
           </div>
 
           {/* Chat Input Bar */}
-          <div className="p-3 sm:p-4 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900">
+          <div
+            className="p-3.5 sm:p-4"
+            style={{ borderTop: "1px solid var(--border-subtle)" }}
+          >
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 handleSend();
               }}
-              className="flex items-center space-x-2"
+              className="flex items-center space-x-2.5"
             >
               <input
                 type="text"
@@ -336,12 +348,12 @@ You can ask me questions about your spending, test if you can afford upcoming pu
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 disabled={loading}
-                className="flex-1 px-4 py-2.5 text-xs sm:text-sm rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="ns-input flex-1 px-4 py-2.5 text-xs sm:text-sm"
               />
               <button
                 type="submit"
                 disabled={loading || !input.trim()}
-                className="p-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white transition-colors shadow-sm shadow-emerald-600/30"
+                className="ns-btn-primary p-2.5 disabled:opacity-50"
               >
                 <Send className="w-4 h-4" />
               </button>
@@ -365,7 +377,8 @@ You can ask me questions about your spending, test if you can afford upcoming pu
               {
                 id: Date.now().toString(),
                 role: "assistant",
-                content: "✅ The budget reallocation has been executed and logged. Your updated category allocations are live!",
+                content:
+                  "✅ The budget reallocation has been executed and logged. Your updated category allocations are live!",
               },
             ]);
           }}

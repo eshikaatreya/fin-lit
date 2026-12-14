@@ -2,44 +2,158 @@
 @tailwind components;
 @tailwind utilities;
 
-@layer base {
-  :root {
-    --background: #F8FAFC;
-    --foreground: #0B132B;
-    --card: #FFFFFF;
-    --card-foreground: #0B132B;
-    --primary: #0B132B;
-    --primary-foreground: #FFFFFF;
-    --emerald-primary: #10B981;
-    --mint-accent: #6EE7B7;
-    --border: #E2E8F0;
-    --muted: #64748B;
-    --muted-bg: #F1F5F9;
-  }
+/* ==========================================================================
+   1. NORTHSTAR BASE PALETTE TOKENS (4 Exact Colors)
+   ========================================================================== */
+:root {
+  --cream: #FDFFE2;
+  --sky: #83B4FF;
+  --slate: #5A72A0;
+  --midnight: #1A2130;
+  --transition-speed: 0.3s;
+}
 
-  .dark {
-    --background: #070D1F;
-    --foreground: #F8FAFC;
-    --card: #0F172A;
-    --card-foreground: #F8FAFC;
-    --primary: #10B981;
-    --primary-foreground: #0B132B;
-    --emerald-primary: #10B981;
-    --mint-accent: #6EE7B7;
-    --border: #1E293B;
-    --muted: #94A3B8;
-    --muted-bg: #1E293B;
-  }
+/* ==========================================================================
+   2. DARK MODE SEMANTIC TOKENS (Default)
+      Major Canvas: Midnight (#1A2130) | Minor Text: Cream (#FDFFE2)
+      Major Accent: Sky (#83B4FF)      | Minor Structural: Slate (#5A72A0)
+   ========================================================================== */
+[data-theme="dark"],
+.dark {
+  --bg-canvas: var(--midnight);
+  --bg-header: rgba(26, 33, 48, 0.92);
+  --bg-sidebar: rgba(33, 42, 61, 0.72);
+  --bg-elevated: #212A3D;
+  --bg-card: var(--midnight);
+  --bg-input: #151B28;
+
+  --text-primary: var(--cream);
+  --text-muted: rgba(253, 255, 226, 0.78);
+  --text-subtle: rgba(253, 255, 226, 0.65);
+
+  --accent-major: var(--sky);
+  --accent-major-text: var(--midnight);
+  --accent-major-hover-bg: var(--cream);
+  --accent-major-hover-text: var(--midnight);
+
+  --accent-minor: var(--slate);
+  --border-subtle: rgba(90, 114, 160, 0.35);
+  --border-card: rgba(90, 114, 160, 0.55);
+
+  --badge-bg: rgba(131, 180, 255, 0.14);
+  --badge-border: rgba(131, 180, 255, 0.42);
+  --badge-text: var(--sky);
+
+  --pill-bg: var(--cream);
+  --pill-text: var(--midnight);
+
+  --shadow-shell: 0 24px 50px rgba(0, 0, 0, 0.38);
+  --logo-glow: 0 0 12px var(--sky);
+
+  /* Contrast Feature Band (Inverted relative to Dark canvas) */
+  --band-bg: var(--cream);
+  --band-text: var(--midnight);
+  --band-card-bg: #FFFFFF;
+  --band-card-border: var(--slate);
+  --band-card-text: #364563;
+
+  /* Theme Toggle Pill */
+  --toggle-bg: rgba(90, 114, 160, 0.22);
+  --toggle-border: var(--slate);
+  --toggle-text: var(--cream);
+  --toggle-hover-border: var(--sky);
+
+  /* Financial Semantic Status Accents (harmonized for Dark Midnight) */
+  --status-good: #83B4FF;
+  --status-good-bg: rgba(131, 180, 255, 0.14);
+  --status-warn: #F7D08A;
+  --status-warn-bg: rgba(247, 208, 138, 0.14);
+  --status-danger: #FF8E9E;
+  --status-danger-bg: rgba(255, 142, 158, 0.14);
+}
+
+/* ==========================================================================
+   3. LIGHT MODE SEMANTIC TOKENS (Strict Major/Minor Inversion)
+      Major Canvas: Cream (#FDFFE2)  | Minor Text: Midnight (#1A2130)
+      Major Accent: Slate (#5A72A0)   | Minor Structural: Sky (#83B4FF)
+   ========================================================================== */
+[data-theme="light"] {
+  --bg-canvas: #F6F7EE;
+  --bg-header: rgba(246, 247, 238, 0.92);
+  --bg-sidebar: rgba(239, 241, 228, 0.88);
+  --bg-elevated: #EDF0E2;
+  --bg-card: #FAFBF5;
+  --bg-input: #FAFBF5;
+
+  --text-primary: #232B3D;
+  --text-muted: rgba(35, 43, 61, 0.76);
+  --text-subtle: rgba(35, 43, 61, 0.62);
+
+  --accent-major: var(--slate);
+  --accent-major-text: #FAFBF5;
+  --accent-major-hover-bg: #232B3D;
+  --accent-major-hover-text: #FAFBF5;
+
+  --accent-minor: rgba(90, 114, 160, 0.45);
+  --border-subtle: rgba(90, 114, 160, 0.2);
+  --border-card: rgba(90, 114, 160, 0.34);
+
+  --badge-bg: rgba(131, 180, 255, 0.16);
+  --badge-border: rgba(90, 114, 160, 0.38);
+  --badge-text: var(--slate);
+
+  --pill-bg: #232B3D;
+  --pill-text: #FAFBF5;
+
+  --shadow-shell: 0 14px 32px rgba(35, 43, 61, 0.08);
+  --logo-glow: 0 0 8px rgba(90, 114, 160, 0.45);
+
+  /* Contrast Feature Band (Softened inverted band for Light canvas) */
+  --band-bg: #212A3D;
+  --band-text: #F6F7EE;
+  --band-card-bg: #29344B;
+  --band-card-border: rgba(131, 180, 255, 0.55);
+  --band-card-text: rgba(246, 247, 238, 0.78);
+
+  /* Theme Toggle Pill */
+  --toggle-bg: rgba(131, 180, 255, 0.16);
+  --toggle-border: rgba(90, 114, 160, 0.42);
+  --toggle-text: #232B3D;
+  --toggle-hover-border: var(--slate);
+
+  /* Financial Semantic Status Accents (harmonized for Soft Cream) */
+  --status-good: #35608C;
+  --status-good-bg: rgba(131, 180, 255, 0.18);
+  --status-warn: #9A5B13;
+  --status-warn-bg: rgba(217, 119, 6, 0.12);
+  --status-danger: #B4233C;
+  --status-danger-bg: rgba(225, 29, 72, 0.1);
+}
+
+/* ==========================================================================
+   4. GLOBAL BASE & SMOOTH THEME TRANSITIONS
+   ========================================================================== */
+html {
+  scroll-behavior: smooth;
 }
 
 body {
-  background-color: var(--background);
-  color: var(--foreground);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.6;
   -webkit-font-smoothing: antialiased;
+  transition:
+    background-color var(--transition-speed) ease,
+    color var(--transition-speed) ease;
 }
 
-/* Custom sleek scrollbar */
+/* Numeric tabular alignment for INR currency precision */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom sleek scrollbar aligned to Northstar palette */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -50,31 +164,265 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #CBD5E1;
+  background: var(--border-card);
   border-radius: 9999px;
 }
 
-.dark ::-webkit-scrollbar-thumb {
-  background: #334155;
+::-webkit-scrollbar-thumb:hover {
+  background: var(--accent-major);
 }
 
-/* Glow and gradient effects */
-.glow-emerald {
-  box-shadow: 0 0 25px -5px rgba(16, 185, 129, 0.25);
+/* ==========================================================================
+   5. NORTHSTAR DESIGN SYSTEM PRIMITIVES & ANIMATIONS
+   ========================================================================== */
+@layer components {
+  .ns-header {
+    background-color: var(--bg-header);
+    border-bottom: 1px solid var(--border-subtle);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    transition:
+      background-color var(--transition-speed) ease,
+      border-color var(--transition-speed) ease,
+      color var(--transition-speed) ease;
+  }
+
+  .ns-sidebar {
+    background-color: var(--bg-sidebar);
+    border-right: 1px solid var(--border-subtle);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    transition:
+      background-color var(--transition-speed) ease,
+      border-color var(--transition-speed) ease;
+  }
+
+  .ns-shell {
+    background-color: var(--bg-elevated);
+    border: 1px solid var(--accent-minor);
+    border-radius: 18px;
+    box-shadow: var(--shadow-shell);
+    transition:
+      background-color var(--transition-speed) ease,
+      border-color var(--transition-speed) ease,
+      box-shadow var(--transition-speed) ease,
+      transform 0.15s ease;
+  }
+
+  .ns-card {
+    background-color: var(--bg-card);
+    border: 1px solid var(--border-card);
+    border-radius: 14px;
+    transition:
+      background-color var(--transition-speed) ease,
+      color var(--transition-speed) ease,
+      border-color var(--transition-speed) ease,
+      box-shadow var(--transition-speed) ease,
+      transform 0.15s ease;
+  }
+
+  .ns-card-hover:hover {
+    transform: translateY(-2px);
+    border-color: var(--accent-major);
+    box-shadow: var(--shadow-shell);
+  }
+
+  .ns-band {
+    background-color: var(--band-bg);
+    color: var(--band-text);
+    border-radius: 18px;
+    transition:
+      background-color var(--transition-speed) ease,
+      color var(--transition-speed) ease;
+  }
+
+  .ns-band-card {
+    background-color: var(--band-card-bg);
+    border: 2px solid var(--band-card-border);
+    color: var(--band-text);
+    border-radius: 14px;
+    transition:
+      background-color var(--transition-speed) ease,
+      border-color var(--transition-speed) ease,
+      color var(--transition-speed) ease,
+      transform 0.15s ease;
+  }
+
+  .ns-band-card:hover {
+    transform: translateY(-2px);
+  }
+
+  .ns-badge {
+    background-color: var(--badge-bg);
+    color: var(--badge-text);
+    border: 1px solid var(--badge-border);
+    border-radius: 9999px;
+    font-weight: 600;
+    transition:
+      background-color var(--transition-speed) ease,
+      color var(--transition-speed) ease,
+      border-color var(--transition-speed) ease;
+  }
+
+  .ns-pill {
+    background-color: var(--pill-bg);
+    color: var(--pill-text);
+    border-radius: 9999px;
+    font-weight: 700;
+    transition:
+      background-color var(--transition-speed) ease,
+      color var(--transition-speed) ease,
+      transform 0.15s ease;
+  }
+
+  .ns-btn-primary {
+    background-color: var(--accent-major);
+    color: var(--accent-major-text);
+    border-radius: 10px;
+    font-weight: 700;
+    transition:
+      background-color var(--transition-speed) ease,
+      color var(--transition-speed) ease,
+      transform 0.15s ease,
+      box-shadow 0.15s ease;
+  }
+
+  .ns-btn-primary:hover:not(:disabled) {
+    transform: translateY(-2px);
+    background-color: var(--accent-major-hover-bg);
+    color: var(--accent-major-hover-text);
+  }
+
+  .ns-btn-secondary {
+    background-color: transparent;
+    color: var(--text-primary);
+    border: 1.5px solid var(--accent-minor);
+    border-radius: 10px;
+    font-weight: 600;
+    transition:
+      background-color var(--transition-speed) ease,
+      color var(--transition-speed) ease,
+      border-color var(--transition-speed) ease,
+      transform 0.15s ease;
+  }
+
+  .ns-btn-secondary:hover:not(:disabled) {
+    border-color: var(--accent-major);
+    color: var(--accent-major);
+    transform: translateY(-2px);
+  }
+
+  .ns-toggle {
+    background-color: var(--toggle-bg);
+    color: var(--toggle-text);
+    border: 1.5px solid var(--toggle-border);
+    border-radius: 9999px;
+    font-weight: 700;
+    transition:
+      background-color var(--transition-speed) ease,
+      color var(--transition-speed) ease,
+      border-color var(--transition-speed) ease,
+      transform 0.15s ease;
+  }
+
+  .ns-toggle:hover {
+    border-color: var(--toggle-hover-border);
+    transform: translateY(-1px);
+  }
+
+  .ns-input {
+    background-color: var(--bg-input);
+    color: var(--text-primary);
+    border: 1px solid var(--border-card);
+    border-radius: 10px;
+    transition:
+      background-color var(--transition-speed) ease,
+      color var(--transition-speed) ease,
+      border-color 0.2s ease,
+      box-shadow 0.2s ease;
+  }
+
+  .ns-input:focus {
+    outline: none;
+    border-color: var(--accent-major);
+    box-shadow: 0 0 0 3px var(--badge-bg);
+  }
+
+  .ns-logo-dot {
+    background-color: var(--accent-major);
+    box-shadow: var(--logo-glow);
+    animation: nsPulseGlow 3.2s ease-in-out infinite;
+  }
 }
 
-.glow-navy {
-  box-shadow: 0 10px 30px -10px rgba(11, 19, 43, 0.35);
+/* ==========================================================================
+   6. KEYFRAME ANIMATIONS (Crisp, Calm, Motion-Safe)
+   ========================================================================== */
+@keyframes nsFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
-.glass-card {
-  background: rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+@keyframes nsPulseGlow {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.12);
+    opacity: 0.85;
+  }
 }
 
-.dark .glass-card {
-  background: rgba(15, 23, 42, 0.85);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+@keyframes nsBarGrow {
+  0% {
+    transform: scaleY(0.08);
+    opacity: 0.4;
+  }
+  100% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.ns-animate-in {
+  animation: nsFadeUp 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ns-delay-1 {
+  animation-delay: 60ms;
+}
+
+.ns-delay-2 {
+  animation-delay: 120ms;
+}
+
+.ns-delay-3 {
+  animation-delay: 180ms;
+}
+
+.ns-delay-4 {
+  animation-delay: 240ms;
+}
+
+.ns-bar-animate {
+  transform-origin: bottom;
+  animation: nsBarGrow 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ns-animate-in,
+  .ns-bar-animate,
+  .ns-logo-dot {
+    animation: none !important;
+  }
+  * {
+    transition-duration: 0.01ms !important;
+  }
 }

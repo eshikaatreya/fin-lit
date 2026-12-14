@@ -1,16 +1,13 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import Link from "next/navigation";
 import {
   Bell,
   Sparkles,
   Plus,
   Moon,
   Sun,
-  User,
   ChevronDown,
-  ShieldCheck,
   CheckCircle2,
   AlertTriangle,
 } from "lucide-react";
@@ -40,24 +37,37 @@ export default function Navbar() {
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [isDarkMode, setIsDarkMode] = useState(false);
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
 
   useEffect(() => {
-    // Check dark mode
-    if (
-      localStorage.getItem("theme") === "dark" ||
-      (!("theme" in localStorage) && window.matchMedia("(prefers-color-scheme: dark)").matches)
-    ) {
-      document.documentElement.classList.add("dark");
-      setIsDarkMode(true);
-    } else {
-      document.documentElement.classList.remove("dark");
-      setIsDarkMode(false);
-    }
+    // Sync with initial Northstar theme (defaults to dark)
+    const saved = localStorage.getItem("finlit-theme");
+    const initial: "dark" | "light" = saved === "light" ? "light" : "dark";
+    applyTheme(initial);
 
     loadUserData();
     loadNotifications();
   }, []);
+
+  const applyTheme = (nextTheme: "dark" | "light") => {
+    const root = document.documentElement;
+    root.setAttribute("data-theme", nextTheme);
+    if (nextTheme === "dark") {
+      root.classList.add("dark");
+    } else {
+      root.classList.remove("dark");
+    }
+    try {
+      localStorage.setItem("finlit-theme", nextTheme);
+    } catch {
+      // ignore storage restrictions
+    }
+    setTheme(nextTheme);
+  };
+
+  const toggleTheme = () => {
+    applyTheme(theme === "dark" ? "light" : "dark");
+  };
 
   const loadUserData = async () => {
     try {
@@ -82,18 +92,6 @@ export default function Navbar() {
       }
     } catch (e) {
       console.error(e);
-    }
-  };
-
-  const toggleDarkMode = () => {
-    if (isDarkMode) {
-      document.documentElement.classList.remove("dark");
-      localStorage.setItem("theme", "light");
-      setIsDarkMode(false);
-    } else {
-      document.documentElement.classList.add("dark");
-      localStorage.setItem("theme", "dark");
-      setIsDarkMode(true);
     }
   };
 
@@ -126,38 +124,41 @@ export default function Navbar() {
     }
   };
 
+  const isLight = theme === "light";
+
   return (
     <>
-      <header className="sticky top-0 z-40 w-full border-b border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md transition-colors">
-        <div className="flex h-16 items-center justify-between px-4 sm:px-6">
-          {/* Logo & Tagline */}
+      <header className="ns-header sticky top-0 z-40 w-full">
+        <div className="flex h-16 items-center justify-between px-4 sm:px-6 lg:px-8">
+          {/* Northstar-inspired Glowing Dot Logo */}
           <div className="flex items-center space-x-3">
             <a href="/" className="flex items-center space-x-2.5 group">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center text-white shadow-md shadow-emerald-500/20 group-hover:scale-105 transition-transform">
-                <Sparkles className="w-5 h-5" />
-              </div>
+              <span
+                className="ns-logo-dot w-3 h-3 rounded-full shrink-0"
+                aria-hidden="true"
+              />
               <div>
-                <div className="flex items-center space-x-1.5">
-                  <span className="font-bold text-xl tracking-tight text-slate-900 dark:text-white">
-                    Fin<span className="text-emerald-500">-Lit</span>
+                <div className="flex items-center space-x-2">
+                  <span className="font-extrabold text-lg sm:text-xl tracking-wider text-ink">
+                    FIN<span className="text-accent-major">-LIT</span>
                   </span>
-                  <span className="text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-800">
-                    AI IN
+                  <span className="ns-badge text-[10px] uppercase tracking-wider px-2 py-0.5">
+                    AI &bull; IN
                   </span>
                 </div>
-                <p className="hidden md:block text-[11px] text-slate-500 dark:text-slate-400 font-medium -mt-0.5">
+                <p className="hidden md:block text-[11px] text-ink-subtle font-medium -mt-0.5">
                   Understand your money. Control your spending.
                 </p>
               </div>
             </a>
           </div>
 
-          {/* Center / Right controls */}
-          <div className="flex items-center space-x-3 sm:space-x-4">
+          {/* Right Controls */}
+          <div className="flex items-center space-x-2.5 sm:space-x-3">
             {/* Quick Add Transaction Button */}
             <button
               onClick={() => setIsAddModalOpen(true)}
-              className="inline-flex items-center space-x-1.5 px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm shadow-emerald-600/30 transition-all hover:shadow"
+              className="ns-btn-primary inline-flex items-center space-x-1.5 px-3.5 py-2 text-xs sm:text-sm"
             >
               <Plus className="w-4 h-4" />
               <span className="hidden sm:inline">Add Transaction</span>
@@ -167,26 +168,31 @@ export default function Navbar() {
             {/* Persona Switcher Dropdown */}
             <div className="relative">
               <button
-                onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-                className="flex items-center space-x-2 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-xs sm:text-sm"
+                onClick={() => {
+                  setIsUserMenuOpen(!isUserMenuOpen);
+                  setIsNotifOpen(false);
+                }}
+                className="ns-card flex items-center space-x-2 px-2.5 py-1.5 text-xs sm:text-sm hover:border-[var(--accent-major)]"
               >
-                <div className="w-6 h-6 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center font-bold text-xs">
+                <div className="w-6 h-6 rounded-full bg-[var(--badge-bg)] border border-[var(--badge-border)] text-accent-major flex items-center justify-center font-bold text-xs">
                   {currentUser?.fullName ? currentUser.fullName[0] : "U"}
                 </div>
                 <div className="text-left hidden md:block">
-                  <div className="font-semibold text-slate-800 dark:text-slate-100 text-xs">
+                  <div className="font-semibold text-ink text-xs leading-tight">
                     {currentUser?.fullName || "Loading..."}
                   </div>
-                  <div className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight">
-                    {currentUser?.userProfile?.occupationType === "STUDENT" ? "Student (₹12k/mo)" : "Software Engineer (₹85k/mo)"}
+                  <div className="text-[10px] text-ink-subtle leading-tight">
+                    {currentUser?.userProfile?.occupationType === "STUDENT"
+                      ? "Student (₹12k/mo)"
+                      : "Software Engineer (₹85k/mo)"}
                   </div>
                 </div>
-                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                <ChevronDown className="w-3.5 h-3.5 text-ink-subtle" />
               </button>
 
               {isUserMenuOpen && (
-                <div className="absolute right-0 mt-2 w-64 rounded-xl shadow-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-2 z-50">
-                  <div className="px-3 py-2 text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
+                <div className="ns-shell absolute right-0 mt-2 w-64 p-2 z-50 ns-animate-in">
+                  <div className="px-3 py-2 text-[10px] font-bold text-accent-major uppercase tracking-wider">
                     Switch Test Persona
                   </div>
                   {availableUsers.map((u) => (
@@ -196,25 +202,32 @@ export default function Navbar() {
                         handleSwitchUser(u.id);
                         setIsUserMenuOpen(false);
                       }}
-                      className={`w-full text-left px-3 py-2 rounded-lg text-xs flex items-center justify-between transition-colors ${
+                      className={`w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between transition-all ${
                         currentUser?.id === u.id
-                          ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-semibold"
-                          : "hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200"
+                          ? "bg-[var(--badge-bg)] text-accent-major font-bold border border-[var(--badge-border)]"
+                          : "hover:bg-[var(--bg-card)] text-ink"
                       }`}
                     >
                       <div>
                         <div>{u.fullName}</div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                          {u.userProfile?.occupationType === "STUDENT" ? "College Student" : "Working Professional"}
+                        <div className="text-[11px] text-ink-subtle">
+                          {u.userProfile?.occupationType === "STUDENT"
+                            ? "College Student"
+                            : "Working Professional"}
                         </div>
                       </div>
-                      {currentUser?.id === u.id && <CheckCircle2 className="w-4 h-4 text-emerald-500" />}
+                      {currentUser?.id === u.id && (
+                        <CheckCircle2 className="w-4 h-4 text-accent-major" />
+                      )}
                     </button>
                   ))}
-                  <div className="border-t border-slate-100 dark:border-slate-800 my-1" />
+                  <div
+                    className="my-1.5"
+                    style={{ borderTop: "1px solid var(--border-subtle)" }}
+                  />
                   <a
                     href="/onboarding"
-                    className="w-full block text-left px-3 py-2 rounded-lg text-xs text-emerald-600 dark:text-emerald-400 font-medium hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+                    className="w-full block text-left px-3 py-2 rounded-xl text-xs text-accent-major font-semibold hover:bg-[var(--badge-bg)] transition-colors"
                   >
                     + Launch Onboarding Wizard
                   </a>
@@ -225,59 +238,70 @@ export default function Navbar() {
             {/* Notification Bell */}
             <div className="relative">
               <button
-                onClick={() => setIsNotifOpen(!isNotifOpen)}
-                className="relative p-2 rounded-lg border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors"
+                onClick={() => {
+                  setIsNotifOpen(!isNotifOpen);
+                  setIsUserMenuOpen(false);
+                }}
+                className="ns-card relative p-2 text-ink hover:border-[var(--accent-major)]"
                 aria-label="Notifications"
               >
                 <Bell className="w-4 h-4" />
                 {unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-1 w-4 h-4 bg-emerald-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center animate-pulse">
+                  <span className="ns-pill absolute -top-1.5 -right-1.5 w-4 h-4 text-[10px] flex items-center justify-center">
                     {unreadCount}
                   </span>
                 )}
               </button>
 
               {isNotifOpen && (
-                <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl shadow-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-3 z-50">
-                  <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-                    <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                <div className="ns-shell absolute right-0 mt-2 w-80 sm:w-96 p-3.5 z-50 ns-animate-in">
+                  <div
+                    className="flex items-center justify-between pb-2.5"
+                    style={{ borderBottom: "1px solid var(--border-subtle)" }}
+                  >
+                    <span className="text-xs font-bold text-ink">
                       Notifications ({notifications.length})
                     </span>
                     {unreadCount > 0 && (
                       <button
                         onClick={markAllRead}
-                        className="text-[11px] text-emerald-600 dark:text-emerald-400 hover:underline font-medium"
+                        className="text-[11px] text-accent-major hover:underline font-semibold"
                       >
-                        Mark all as read
+                        Mark all read
                       </button>
                     )}
                   </div>
-                  <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 mt-2">
+                  <div className="max-h-72 overflow-y-auto space-y-1.5 mt-2.5">
                     {notifications.length === 0 ? (
-                      <div className="py-6 text-center text-xs text-slate-400">
+                      <div className="py-6 text-center text-xs text-ink-subtle">
                         No notifications at this time.
                       </div>
                     ) : (
                       notifications.map((n) => (
                         <div
                           key={n.id}
-                          className={`py-2.5 px-2 text-xs rounded-lg ${
-                            !n.isRead ? "bg-emerald-50/50 dark:bg-emerald-950/20" : ""
+                          className={`p-2.5 text-xs rounded-xl border transition-colors ${
+                            !n.isRead
+                              ? "bg-[var(--badge-bg)] border-[var(--badge-border)]"
+                              : "bg-[var(--bg-card)] border-transparent"
                           }`}
                         >
                           <div className="flex items-start space-x-2">
-                            <span className="text-amber-500 mt-0.5">
+                            <span className="mt-0.5 shrink-0">
                               {n.type === "BUDGET_ALERT" ? (
-                                <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
+                                <AlertTriangle
+                                  className="w-3.5 h-3.5"
+                                  style={{ color: "var(--status-warn)" }}
+                                />
                               ) : (
-                                <Sparkles className="w-3.5 h-3.5 text-emerald-500" />
+                                <Sparkles className="w-3.5 h-3.5 text-accent-major" />
                               )}
                             </span>
                             <div>
-                              <div className="font-semibold text-slate-800 dark:text-slate-200">
+                              <div className="font-semibold text-ink">
                                 {n.title}
                               </div>
-                              <div className="text-slate-600 dark:text-slate-400 text-[11px] mt-0.5">
+                              <div className="text-ink-subtle text-[11px] mt-0.5 leading-relaxed">
                                 {n.message}
                               </div>
                             </div>
@@ -290,13 +314,21 @@ export default function Navbar() {
               )}
             </div>
 
-            {/* Dark Mode Toggle */}
+            {/* Northstar Interactive Dual-Theme Pill Toggle */}
             <button
-              onClick={toggleDarkMode}
-              className="p-2 rounded-lg border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-colors"
-              aria-label="Toggle theme"
+              onClick={toggleTheme}
+              className="ns-toggle inline-flex items-center space-x-1.5 px-3 py-1.5 text-xs"
+              aria-label={isLight ? "Switch to Dark Mode" : "Switch to Light Mode"}
+              aria-pressed={isLight}
             >
-              {isDarkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-600" />}
+              {isLight ? (
+                <Moon className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <Sun className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span className="hidden sm:inline">
+                {isLight ? "Dark Mode" : "Light Mode"}
+              </span>
             </button>
           </div>
         </div>
