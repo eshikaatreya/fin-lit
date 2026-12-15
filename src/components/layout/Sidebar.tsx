@@ -15,6 +15,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useOpeningAnimation } from "@/lib/use-opening-animation";
+import { useMotionShell } from "@/components/providers/MotionShellProvider";
 
 const NAV_ITEMS = [
   { name: "Dashboard", href: "/", icon: LayoutDashboard },
@@ -30,11 +31,20 @@ const NAV_ITEMS = [
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const { navigateWithCurtain } = useMotionShell();
   const playOpening = useOpeningAnimation(
     "finlit_open_sidebar",
     2400,
     pathname === "/"
   );
+
+  const handleNavClick = (e: React.MouseEvent, href: string) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || pathname === href) {
+      return;
+    }
+    e.preventDefault();
+    navigateWithCurtain(href);
+  };
 
   if (
     pathname === "/login" ||
@@ -71,12 +81,13 @@ export default function Sidebar() {
               <Link
                 key={item.href}
                 href={item.href}
+                onClick={(e) => handleNavClick(e, item.href)}
                 style={
                   playOpening
                     ? { animationDelay: `${1420 + idx * 50}ms` }
                     : undefined
                 }
-                className={`flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm transition-all duration-150 ${
+                className={`ns-nav-link flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm transition-all duration-150 ${
                   playOpening ? "ns-open-nav-item" : ""
                 } ${
                   isActive
@@ -138,7 +149,8 @@ export default function Sidebar() {
             <Link
               key={item.href}
               href={item.href}
-              className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[10px] transition-all ${
+              onClick={(e) => handleNavClick(e, item.href)}
+              className={`ns-nav-link flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[10px] transition-all ${
                 isActive
                   ? "bg-[var(--accent-major)] text-[var(--accent-major-text)] font-bold"
                   : "text-ink-muted hover:text-accent-major font-medium"

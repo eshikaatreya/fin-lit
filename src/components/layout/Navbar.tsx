@@ -13,9 +13,12 @@ import {
   AlertTriangle,
   LogOut,
   Settings,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import AddTransactionModal from "../common/AddTransactionModal";
 import { useOpeningAnimation } from "@/lib/use-opening-animation";
+import { useMotionShell } from "@/components/providers/MotionShellProvider";
 
 interface NotificationItem {
   id: string;
@@ -43,6 +46,7 @@ export default function Navbar() {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const playOpening = useOpeningAnimation("finlit_open_navbar", 900);
+  const { soundEnabled, toggleSound, navigateWithCurtain } = useMotionShell();
 
   useEffect(() => {
     const saved = localStorage.getItem("finlit-theme");
@@ -103,7 +107,7 @@ export default function Navbar() {
   const handleSignOut = async () => {
     try {
       await fetch("/api/auth/logout", { method: "POST" });
-      window.location.href = "/login";
+      window.location.href = "/";
     } catch (e) {
       console.error(e);
     }
@@ -131,7 +135,15 @@ export default function Navbar() {
         <div className="flex h-16 items-center justify-between px-4 sm:px-6 lg:px-8">
           {/* Northstar-inspired Glowing Dot Logo */}
           <div className="flex items-center space-x-3">
-            <a href="/" className="flex items-center space-x-2.5 group">
+            <a
+              href="/"
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || pathname === "/") return;
+                e.preventDefault();
+                navigateWithCurtain("/");
+              }}
+              className="ns-nav-link flex items-center space-x-2.5 group"
+            >
               <span
                 className={`ns-logo-dot w-3 h-3 rounded-full shrink-0 ${playOpening ? "ns-open-beacon" : ""}`}
                 aria-hidden="true"
@@ -209,16 +221,26 @@ export default function Navbar() {
                       />
                       <Link
                         href="/settings"
-                        onClick={() => setIsUserMenuOpen(false)}
-                        className="w-full flex items-center space-x-2 px-3 py-2 rounded-xl text-xs text-ink hover:bg-[var(--bg-card)] transition-colors"
+                        onClick={(e) => {
+                          setIsUserMenuOpen(false);
+                          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                          e.preventDefault();
+                          navigateWithCurtain("/settings");
+                        }}
+                        className="ns-nav-link w-full flex items-center space-x-2 px-3 py-2 rounded-xl text-xs text-ink hover:bg-[var(--bg-card)] transition-colors"
                       >
                         <Settings className="w-3.5 h-3.5 text-accent-major" />
                         <span>Profile &amp; Settings</span>
                       </Link>
                       <Link
                         href="/onboarding"
-                        onClick={() => setIsUserMenuOpen(false)}
-                        className="w-full flex items-center space-x-2 px-3 py-2 rounded-xl text-xs text-ink hover:bg-[var(--bg-card)] transition-colors"
+                        onClick={(e) => {
+                          setIsUserMenuOpen(false);
+                          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                          e.preventDefault();
+                          navigateWithCurtain("/onboarding");
+                        }}
+                        className="ns-nav-link w-full flex items-center space-x-2 px-3 py-2 rounded-xl text-xs text-ink hover:bg-[var(--bg-card)] transition-colors"
                       >
                         <Sparkles className="w-3.5 h-3.5 text-accent-major" />
                         <span>Onboarding Wizard</span>
@@ -319,6 +341,21 @@ export default function Navbar() {
                 </div>
               </>
             )}
+
+            {/* Tactile Click Sound On/Off Toggle */}
+            <button
+              onClick={toggleSound}
+              className="ns-toggle inline-flex items-center justify-center p-2 text-xs"
+              aria-label={soundEnabled ? "Mute button click sounds" : "Enable button click sounds"}
+              title={soundEnabled ? "Click Sound: On" : "Click Sound: Muted"}
+              aria-pressed={soundEnabled}
+            >
+              {soundEnabled ? (
+                <Volume2 className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <VolumeX className="w-3.5 h-3.5 shrink-0 opacity-60" />
+              )}
+            </button>
 
             {/* Northstar Interactive Dual-Theme Pill Toggle */}
             <button

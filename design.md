@@ -251,6 +251,27 @@ Source: [src/app/page.tsx](file:///Users/eshikaatreya/Desktop/Fin-Lit/src/app/pa
   - **Tablet (`640px–1023px`):** 2-column KPI grid, full Navbar labels visible, bottom navigation bar remains active.
   - **Desktop (`>= 1024px`):** Persistent `w-64` left sidebar, 4-column KPI row, 2:1 and 1:2 asymmetric dashboard grids constrained to `max-w-7xl`.
 - **Accessibility:**
-  - Theme toggle exposes `aria-label` and `aria-pressed` state.
+  - Theme toggle and Sound toggle expose `aria-label` and `aria-pressed` state.
   - Budget & velocity status never relies on color alone — always paired with explicit labels (*Healthy*, *Approaching Limit*, *Exceeded Limit*, *Within Safe Pace*, *Elevated Spend*) and exact numerical percentages/amounts.
-  - Full `prefers-reduced-motion: reduce` override across all animations and transitions.
+  - Full `prefers-reduced-motion: reduce` override across all animations, canvas loops, curtains, and transitions.
+
+---
+
+## 9. Public Landing Page & Blended Motion System
+
+Fin-Lit separates the **unauthenticated public landing experience** from the **authenticated workspace** directly at `/` via server-verified session cookies (`src/app/page.tsx` + `src/components/layout/AppShell.tsx`), eliminating any layout flash.
+
+### 9.1 Public Landing Experience (`/` when signed out)
+Rendered full-bleed by `src/components/landing/LandingExperience.tsx`:
+- **Landing-Only Financial Motion-Picture Background (`.fl-ambient-stage`):** Strictly scoped to the landing page and unmounted once the user signs in. Combines an animated Midnight-to-Slate sweep, scroll-reactive radial gradients, 3 drifting aurora blobs, subtle dot grid, parallax SVG compound growth curve, and an HTML5 `<canvas>` rendering breathing ascending growth bars, mouse-linked luminous particles, coin rings, and rising Indian financial glyphs (`₹`, `%`, `+`, `↗`).
+- **Hero & Financial Pulse:** Word-by-word pushing-up headline reveal, spotlight metric cards, and an interactive **INR Compound Growth Explorer (SIP)** (`₹1,000–₹50,000/mo`, `5Y / 10Y / 20Y`, interactive crosshair tooltip).
+- **Rising Cream (`#FDFFE2`) Scroll Wash:** Smooth scroll-driven viewport wash transitioning into high-contrast Cream (`#FDFFE2`) learning modules, an interactive **50/30/20 INR Framework Modal** (`₹25,000`–`₹1,20,000`), and the **Quick Money Questions** accordion.
+- **Guided Financial Chapters:** Interactive 6-chapter Indian financial literacy curriculum with Curriculum Mastery bar, track filter pills (`All`, `Budgeting`, `Investing`, `Credit & Debt`), clickable lesson checklist modal, and confetti + chime celebration.
+
+### 9.2 Global Workspace Motion, Transitions & Tactile Sound (`MotionShellProvider`)
+Active across the authenticated Dashboard, all subpages, and Auth pages (`src/components/providers/MotionShellProvider.tsx`, `src/lib/sound.ts`):
+- **4-Beat Opening Choreography Preserved:** The session-once 2.2s opening sequence (`useOpeningAnimation`) remains active on Dashboard, Navbar, Sidebar, and Login.
+- **Scroll-Blending Color Gradient (`.ns-app-ambient > .ns-scroll-gradient`):** Subtle dual radial gradient that dynamically shifts (`--grad-x`, `--grad-y`, `--grad2-x`, `--grad2-y`) as the user scrolls, paired with a 3.5px top scroll progress bar (`.ns-scroll-progress`) — tuned softly for both Dark and Light modes, with **zero** financial canvas glyphs inside the logged-in workspace.
+- **Liquid-Wipe Buttons & Click Ripple:** `.ns-btn-primary`, `.ns-btn-secondary`, `.ns-toggle`, and `.fl-btn` feature left-to-right `scaleX(0 → 1)` liquid fills (`::before`), diagonal shimmer sweeps (`::after`), tactile click ripples (`.btn-ripple`), and pulse rings (`.is-activating`).
+- **Left-to-Right Page Transition Curtain (`.ns-page-transition`):** Dual-layered Sky→Cream accent wipe and Midnight branded curtain triggered when switching routes via Sidebar, Navbar, Dashboard quick links, or Landing CTAs.
+- **Tactile Web Audio Click Sound:** Zero-dependency synthesized click feedback (`playClickSound("primary" | "soft")`, `playSuccessChime()`) on interactive buttons and navigation links, controlled via a persistent Sound On/Off toggle in the header (`localStorage: finlit-sound-enabled`).
