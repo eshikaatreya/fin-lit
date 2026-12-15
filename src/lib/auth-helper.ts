@@ -1,42 +1,41 @@
-// Fin-Lit Active User & Session Resolution Helper
-import { NextRequest } from "next/server";
+// Fin-Lit Strict Authenticated Session Resolution Helper
+import { NextRequest, NextResponse } from "next/server";
 import prisma from "./prisma";
+import { SESSION_COOKIE_NAME, verifySessionToken } from "./session";
 
 export async function getActiveUser(request?: NextRequest) {
-  // 1. Check query param or header
-  const urlUserId = request ? new URL(request.url).searchParams.get("userId") : null;
-  const headerUserId = request ? request.headers.get("x-user-id") : null;
-  const cookieUserId = request ? request.cookies.get("finlit_user_id")?.value : null;
+  if (!request) return null;
 
-  const targetId = urlUserId || headerUserId || cookieUserId;
+  const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
+  if (!token) return null;
 
-  if (targetId) {
-    const user = await prisma.user.findUnique({
-      where: { id: targetId },
-      include: {
-        userProfile: true,
-        financialProfile: true,
-      },
-    });
-    if (user) return user;
-  }
+  const session = await verifySessionToken(token);
+  if (!session?.userId) return null;
 
-  // Fallback to first seeded user (Aarav Sharma)
-  const defaultUser = await prisma.user.findFirst({
-    where: { email: "aarav.sharma@finlit.in" },
-    include: {
+  const user = await prisma.user.findUnique({
+    where: { id: session.userId },
+    select: {
+      id: true,
+      email: true,
+      fullName: true,
+      age: true,
+      mobileNumber: true,
+      currency: true,
+      financialExperience: true,
+      onboardingCompleted: true,
+      createdAt: true,
+      updatedAt: true,
       userProfile: true,
       financialProfile: true,
     },
   });
 
-  if (defaultUser) return defaultUser;
+  return user;
+}
 
-  // Final fallback to any user
-  return prisma.user.findFirst({
-    include: {
-      userProfile: true,
-      financialProfile: true,
-    },
-  });
+export function unauthorizedResponse() {
+  return NextResponse.json(
+    { error: "Authentication required. Please sign in to continue." },
+    { status: 401 }
+  );
 }

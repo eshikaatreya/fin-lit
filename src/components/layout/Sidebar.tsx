@@ -28,6 +28,10 @@ const NAV_ITEMS = [
 export default function Sidebar() {
   const pathname = usePathname();
 
+  if (pathname === "/login" || pathname === "/signup") {
+    return null;
+  }
+
   return (
     <>
       {/* Desktop Sidebar */}

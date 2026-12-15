@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Sparkles,
   ArrowRight,
@@ -19,6 +19,18 @@ export default function OnboardingPage() {
   const [email, setEmail] = useState("");
   const [mobileNumber, setMobileNumber] = useState("");
   const [financialExperience, setFinancialExperience] = useState("BEGINNER");
+
+  useEffect(() => {
+    fetch("/api/auth/me")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.user) {
+          if (data.user.fullName) setFullName(data.user.fullName);
+          if (data.user.email) setEmail(data.user.email);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const [occupationType, setOccupationType] = useState<"STUDENT" | "WORKING_PROFESSIONAL">(
     "WORKING_PROFESSIONAL"
