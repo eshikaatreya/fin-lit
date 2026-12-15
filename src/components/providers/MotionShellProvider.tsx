@@ -15,15 +15,20 @@ import {
   setSoundEnabled,
 } from "@/lib/sound";
 
+export type RouteTransitionPhase = "idle" | "exiting" | "entering";
+export type TransitionStyle = "soft" | "curtain";
+
 interface MotionShellContextValue {
   soundEnabled: boolean;
   toggleSound: () => void;
-  navigateWithCurtain: (href: string) => void;
+  routePhase: RouteTransitionPhase;
+  navigateWithCurtain: (href: string, style?: TransitionStyle) => void;
 }
 
 const MotionShellContext = createContext<MotionShellContextValue>({
   soundEnabled: true,
   toggleSound: () => {},
+  routePhase: "idle",
   navigateWithCurtain: () => {},
 });
 
@@ -34,23 +39,44 @@ export function useMotionShell() {
 interface ProviderProps {
   children: React.ReactNode;
   showAppAmbient?: boolean;
+  defaultTransition?: TransitionStyle;
 }
 
 export default function MotionShellProvider({
   children,
   showAppAmbient = true,
+  defaultTransition = "soft",
 }: ProviderProps) {
   const router = useRouter();
   const pathname = usePathname();
   const [soundOn, setSoundOn] = useState(true);
   const [curtainPhase, setCurtainPhase] = useState<"idle" | "entering" | "leaving">("idle");
+  const [routePhase, setRoutePhase] = useState<RouteTransitionPhase>("idle");
+  const [sweepActive, setSweepActive] = useState(false);
+
   const isTransitioningRef = useRef(false);
+  const pendingModeRef = useRef<TransitionStyle | null>(null);
+  const prevPathnameRef = useRef(pathname);
+  const timersRef = useRef<number[]>([]);
+
   const progressBarRef = useRef<HTMLDivElement>(null);
   const scrollGradRef = useRef<HTMLDivElement>(null);
 
+  const clearTimers = useCallback(() => {
+    timersRef.current.forEach((id) => window.clearTimeout(id));
+    timersRef.current = [];
+  }, []);
+
+  const scheduleTimer = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(fn, ms);
+    timersRef.current.push(id);
+    return id;
+  }, []);
+
   useEffect(() => {
     setSoundOn(isSoundEnabled());
-  }, []);
+    return () => clearTimers();
+  }, [clearTimers]);
 
   const toggleSound = useCallback(() => {
     setSoundOn((prev) => {
@@ -63,12 +89,56 @@ export default function MotionShellProvider({
     });
   }, []);
 
-  // Left-to-right liquid curtain page transition
+  // React cleanly when Next.js completes a route change
+  useEffect(() => {
+    if (prevPathnameRef.current === pathname) return;
+    prevPathnameRef.current = pathname;
+
+    clearTimers();
+    window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    if (prefersReduced) {
+      setCurtainPhase("idle");
+      setRoutePhase("idle");
+      setSweepActive(false);
+      isTransitioningRef.current = false;
+      pendingModeRef.current = null;
+      return;
+    }
+
+    if (pendingModeRef.current === "curtain") {
+      // Calm breath before smoothly unveiling the destination route
+      scheduleTimer(() => {
+        setCurtainPhase("leaving");
+        scheduleTimer(() => {
+          setCurtainPhase("idle");
+          isTransitioningRef.current = false;
+          pendingModeRef.current = null;
+        }, 580);
+      }, 120);
+    } else {
+      // Smooth, unhurried glide-in for workspace route changes (including back/forward)
+      setRoutePhase("entering");
+      scheduleTimer(() => {
+        setRoutePhase("idle");
+        setSweepActive(false);
+        isTransitioningRef.current = false;
+        pendingModeRef.current = null;
+      }, 600);
+    }
+  }, [pathname, clearTimers, scheduleTimer]);
+
+  // Simplified calm page glide inside workspace; unhurried curtain only when requested (e.g. Landing -> Auth)
   const navigateWithCurtain = useCallback(
-    (href: string) => {
+    (href: string, style?: TransitionStyle) => {
       if (!href || href === pathname) return;
 
-      // Respect reduced motion
+      const resolvedStyle = style ?? defaultTransition;
+
       if (
         typeof window !== "undefined" &&
         window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -79,20 +149,44 @@ export default function MotionShellProvider({
 
       if (isTransitioningRef.current) return;
       isTransitioningRef.current = true;
-      setCurtainPhase("entering");
+      pendingModeRef.current = resolvedStyle;
+      clearTimers();
 
-      window.setTimeout(() => {
-        router.push(href);
-        window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
-        setCurtainPhase("leaving");
-
-        window.setTimeout(() => {
-          setCurtainPhase("idle");
-          isTransitioningRef.current = false;
-        }, 440);
-      }, 360);
+      if (resolvedStyle === "curtain") {
+        setCurtainPhase("entering");
+        scheduleTimer(() => {
+          router.push(href);
+          // Safety fallback in case navigation is cancelled or resolves to same pathname
+          scheduleTimer(() => {
+            if (isTransitioningRef.current && pendingModeRef.current === "curtain") {
+              setCurtainPhase("leaving");
+              scheduleTimer(() => {
+                setCurtainPhase("idle");
+                isTransitioningRef.current = false;
+                pendingModeRef.current = null;
+              }, 580);
+            }
+          }, 1600);
+        }, 460);
+      } else {
+        // Soft, simple workspace transition: calm fade-out + sleek top sweep -> smooth glide-in
+        setRoutePhase("exiting");
+        setSweepActive(true);
+        scheduleTimer(() => {
+          router.push(href);
+          // Safety fallback so content never stays faded if route doesn't change
+          scheduleTimer(() => {
+            if (isTransitioningRef.current && pendingModeRef.current === "soft") {
+              setRoutePhase("idle");
+              setSweepActive(false);
+              isTransitioningRef.current = false;
+              pendingModeRef.current = null;
+            }
+          }, 1400);
+        }, 210);
+      }
     },
-    [pathname, router]
+    [pathname, router, defaultTransition, clearTimers, scheduleTimer]
   );
 
   // Global tactile click sound + ripple burst + pulse on every interactive button
@@ -181,7 +275,7 @@ export default function MotionShellProvider({
 
   return (
     <MotionShellContext.Provider
-      value={{ soundEnabled: soundOn, toggleSound, navigateWithCurtain }}
+      value={{ soundEnabled: soundOn, toggleSound, routePhase, navigateWithCurtain }}
     >
       {/* Blending Scroll Gradient Backdrop for Logged-In App & Auth Screens (No financial motion-picture glyphs here) */}
       {showAppAmbient && (
@@ -195,7 +289,10 @@ export default function MotionShellProvider({
         <div className="ns-scroll-progress-bar" ref={progressBarRef} />
       </div>
 
-      {/* Left-to-Right Liquid Page Transition Curtain */}
+      {/* Subtle Top Accent Sweep for Workspace Page Transitions */}
+      {sweepActive && <div className="ns-route-sweep" aria-hidden="true" />}
+
+      {/* Left-to-Right Liquid Curtain (Reserved for Public Landing -> Auth Entry) */}
       <div
         className={`ns-page-transition ${
           curtainPhase === "entering"

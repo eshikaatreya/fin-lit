@@ -948,7 +948,71 @@ body {
   box-shadow: 0 0 8px rgba(90, 114, 160, 0.6);
 }
 
-/* Full-Screen Left-to-Right Liquid Page Transition Curtain */
+/* Simplified, Calm Workspace Route Transition (Signed-In Navigation) */
+.ns-route-idle {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition: opacity 240ms cubic-bezier(0.4, 0, 0.2, 1), transform 240ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.ns-route-exiting {
+  opacity: 0;
+  transform: translate3d(0, 8px, 0) scale(0.994);
+  transition: opacity 220ms cubic-bezier(0.4, 0, 0.2, 1), transform 220ms cubic-bezier(0.4, 0, 0.2, 1);
+  pointer-events: none;
+}
+
+@keyframes nsRouteGlideIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.992);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.ns-route-entering {
+  animation: nsRouteGlideIn 560ms var(--ease-spring) both;
+}
+
+/* Subtle Top Shimmer Line During Workspace Route Switch */
+@keyframes nsRouteSweep {
+  0% {
+    transform: translateX(-100%);
+    opacity: 0.9;
+  }
+  70% {
+    transform: translateX(40%);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(110%);
+    opacity: 0;
+  }
+}
+
+.ns-route-sweep {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 60%;
+  height: 3.5px;
+  z-index: 120;
+  pointer-events: none;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent 0%, var(--sky) 50%, var(--cream) 85%, transparent 100%);
+  box-shadow: 0 0 14px rgba(131, 180, 255, 0.75);
+  animation: nsRouteSweep 720ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+[data-theme="light"] .ns-route-sweep {
+  background: linear-gradient(90deg, transparent 0%, var(--sky) 40%, var(--slate) 80%, transparent 100%);
+  box-shadow: 0 0 10px rgba(90, 114, 160, 0.45);
+}
+
+/* Full-Screen Left-to-Right Liquid Curtain (Landing -> Auth Entry, Unhurried Pace) */
 .ns-page-transition {
   position: fixed;
   inset: 0;
@@ -986,32 +1050,32 @@ body {
   gap: 0.75rem;
   opacity: 0;
   transform: translateX(-18px);
-  transition: opacity 0.22s ease, transform 0.28s var(--ease-spring);
+  transition: opacity 0.28s ease, transform 0.34s var(--ease-spring);
 }
 
 .ns-page-transition.is-entering .ns-curtain-accent {
-  transition: transform 0.36s var(--ease-out-expo);
+  transition: transform 0.5s var(--ease-spring);
   transform: translateX(0%);
 }
 
 .ns-page-transition.is-entering .ns-curtain-main {
-  transition: transform 0.38s var(--ease-out-expo) 0.05s;
+  transition: transform 0.54s var(--ease-spring) 0.06s;
   transform: translateX(0%);
 }
 
 .ns-page-transition.is-entering .ns-curtain-brand {
   opacity: 1;
   transform: translateX(0);
-  transition-delay: 0.14s;
+  transition-delay: 0.2s;
 }
 
 .ns-page-transition.is-leaving .ns-curtain-main {
-  transition: transform 0.4s var(--ease-out-expo);
+  transition: transform 0.54s var(--ease-spring);
   transform: translateX(105%);
 }
 
 .ns-page-transition.is-leaving .ns-curtain-accent {
-  transition: transform 0.42s var(--ease-out-expo) 0.05s;
+  transition: transform 0.58s var(--ease-spring) 0.06s;
   transform: translateX(105%);
 }
 
@@ -1793,14 +1857,18 @@ body {
   .fl-word-inner,
   .fl-hero-pop,
   .fl-modal-dialog,
-  .btn-ripple {
+  .btn-ripple,
+  .ns-route-entering,
+  .ns-route-sweep {
     animation: none !important;
   }
   .ns-btn-primary::before,
   .ns-btn-secondary::before,
   .fl-btn::before,
   .ns-curtain,
-  .fl-cream-scroll-wash {
+  .fl-cream-scroll-wash,
+  .ns-route-idle,
+  .ns-route-exiting {
     transition-duration: 0.01ms !important;
   }
 }
