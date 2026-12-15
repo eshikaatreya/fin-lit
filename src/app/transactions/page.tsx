@@ -6,6 +6,7 @@ import {
   Upload,
   Plus,
   Trash2,
+  Edit2,
   FileText,
   Zap,
 } from "lucide-react";
@@ -22,6 +23,7 @@ export default function TransactionsPage() {
   const [selectedType, setSelectedType] = useState("ALL");
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [editingTx, setEditingTx] = useState<any>(null);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [csvInput, setCsvInput] = useState("");
   const [importResult, setImportResult] = useState<any>(null);
@@ -275,14 +277,23 @@ export default function TransactionsPage() {
                         {formatINR(tx.amount)}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4 text-center">
-                      <button
-                        onClick={() => handleDelete(tx.id)}
-                        className="p-1.5 rounded-lg text-ink-subtle hover:text-[var(--status-danger)] transition-colors"
-                        title="Delete transaction"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                    <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                      <div className="inline-flex items-center space-x-1">
+                        <button
+                          onClick={() => setEditingTx(tx)}
+                          className="p-1.5 rounded-lg text-ink-subtle hover:text-accent-major transition-colors"
+                          title="Edit transaction"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => handleDelete(tx.id)}
+                          className="p-1.5 rounded-lg text-ink-subtle hover:text-[var(--status-danger)] transition-colors"
+                          title="Delete transaction"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -379,13 +390,18 @@ export default function TransactionsPage() {
         </div>
       )}
 
-      {/* Add Transaction Modal */}
-      {isAddModalOpen && (
+      {/* Add / Edit Transaction Modal */}
+      {(isAddModalOpen || editingTx) && (
         <AddTransactionModal
-          isOpen={isAddModalOpen}
-          onClose={() => setIsAddModalOpen(false)}
+          isOpen={isAddModalOpen || !!editingTx}
+          editingTransaction={editingTx}
+          onClose={() => {
+            setIsAddModalOpen(false);
+            setEditingTx(null);
+          }}
           onSuccess={() => {
             setIsAddModalOpen(false);
+            setEditingTx(null);
             fetchTransactions();
           }}
         />

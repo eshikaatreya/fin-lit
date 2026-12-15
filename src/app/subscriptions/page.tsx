@@ -6,6 +6,8 @@ import {
   Sparkles,
   PauseCircle,
   PlayCircle,
+  Edit2,
+  Trash2,
 } from "lucide-react";
 import { formatINR } from "@/lib/constants";
 
@@ -14,6 +16,7 @@ export default function SubscriptionsPage() {
   const [totalMonthly, setTotalMonthly] = useState(0);
   const [loading, setLoading] = useState(true);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [editingSubId, setEditingSubId] = useState<string | null>(null);
 
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
@@ -59,15 +62,50 @@ export default function SubscriptionsPage() {
     }
   };
 
+  const openNewSubModal = () => {
+    setEditingSubId(null);
+    setName("");
+    setAmount("");
+    setBillingCycle("MONTHLY");
+    setNextBillingDate(
+      new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+    );
+    setPaymentMethod("UPI");
+    setIsAddModalOpen(true);
+  };
+
+  const openEditSubModal = (sub: any) => {
+    setEditingSubId(sub.id);
+    setName(sub.name);
+    setAmount(String(sub.amount));
+    setBillingCycle(sub.billingCycle || "MONTHLY");
+    setNextBillingDate(new Date(sub.nextBillingDate).toISOString().slice(0, 10));
+    setPaymentMethod(sub.paymentMethod || "UPI");
+    setIsAddModalOpen(true);
+  };
+
+  const handleDeleteSubscription = async (id: string, subName: string) => {
+    if (!confirm(`Delete subscription "${subName}"?`)) return;
+    try {
+      const res = await fetch(`/api/subscriptions?id=${id}`, { method: "DELETE" });
+      if (res.ok) {
+        fetchSubscriptions();
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
   const handleAddSubscription = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name || !amount) return;
 
     try {
       const res = await fetch("/api/subscriptions", {
-        method: "POST",
+        method: editingSubId ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          ...(editingSubId ? { id: editingSubId } : {}),
           name,
           amount: parseFloat(amount),
           billingCycle,
@@ -78,6 +116,7 @@ export default function SubscriptionsPage() {
 
       if (res.ok) {
         setIsAddModalOpen(false);
+        setEditingSubId(null);
         setName("");
         setAmount("");
         fetchSubscriptions();
@@ -101,7 +140,7 @@ export default function SubscriptionsPage() {
         </div>
 
         <button
-          onClick={() => setIsAddModalOpen(true)}
+          onClick={openNewSubModal}
           className="ns-btn-primary px-4 py-2 text-xs flex items-center space-x-1.5 self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
@@ -227,7 +266,23 @@ export default function SubscriptionsPage() {
                   </div>
                 </div>
 
-                <div className="pt-1 flex items-center justify-end">
+                <div className="pt-1 flex items-center justify-between">
+                  <div className="flex items-center space-x-1">
+                    <button
+                      onClick={() => openEditSubModal(sub)}
+                      className="p-1.5 rounded-lg text-ink-subtle hover:text-accent-major transition-colors"
+                      title="Edit subscription"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => handleDeleteSubscription(sub.id, sub.name)}
+                      className="p-1.5 rounded-lg text-ink-subtle hover:text-[var(--status-danger)] transition-colors"
+                      title="Delete subscription"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                   <button
                     onClick={() => handleToggleStatus(sub.id, sub.status)}
                     className="text-xs font-semibold text-ink-muted hover:text-accent-major flex items-center space-x-1.5 transition-colors"
@@ -259,7 +314,7 @@ export default function SubscriptionsPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1A2130]/75 backdrop-blur-sm">
           <div className="ns-shell w-full max-w-sm p-6 ns-animate-in">
             <h3 className="text-base font-bold text-ink mb-3">
-              Add New Subscription
+              {editingSubId ? "Edit Subscription" : "Add New Subscription"}
             </h3>
 
             <form onSubmit={handleAddSubscription} className="space-y-3 text-xs">

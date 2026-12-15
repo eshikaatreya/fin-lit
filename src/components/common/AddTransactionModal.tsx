@@ -9,31 +9,50 @@ interface Props {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
+  editingTransaction?: any | null;
 }
 
-export default function AddTransactionModal({ isOpen, onClose, onSuccess }: Props) {
-  const [amount, setAmount] = useState("");
-  const [type, setType] = useState<"EXPENSE" | "INCOME">("EXPENSE");
-  const [merchant, setMerchant] = useState("");
-  const [description, setDescription] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState("Food & Dining");
+export default function AddTransactionModal({
+  isOpen,
+  onClose,
+  onSuccess,
+  editingTransaction = null,
+}: Props) {
+  const isEditing = Boolean(editingTransaction);
+
+  const [amount, setAmount] = useState(
+    editingTransaction ? String(editingTransaction.amount) : ""
+  );
+  const [type, setType] = useState<"EXPENSE" | "INCOME">(
+    editingTransaction?.type === "INCOME" ? "INCOME" : "EXPENSE"
+  );
+  const [merchant, setMerchant] = useState(editingTransaction?.merchant || "");
+  const [description, setDescription] = useState(
+    editingTransaction?.description || ""
+  );
+  const [selectedCategory, setSelectedCategory] = useState(
+    editingTransaction?.category?.name || "Food & Dining"
+  );
   const [aiSuggestedCat, setAiSuggestedCat] = useState<string | null>(null);
-  const [paymentMethod, setPaymentMethod] = useState("UPI");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [notes, setNotes] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState(
+    editingTransaction?.paymentMethod || "UPI"
+  );
+  const [date, setDate] = useState(
+    editingTransaction?.date
+      ? new Date(editingTransaction.date).toISOString().slice(0, 10)
+      : new Date().toISOString().slice(0, 10)
+  );
+  const [notes, setNotes] = useState(editingTransaction?.notes || "");
   const [loading, setLoading] = useState(false);
   const [categories, setCategories] = useState<Array<{ id: string; name: string }>>([]);
 
   useEffect(() => {
-    fetch("/api/budgets")
-      .then((r) => r.json())
+    fetch("/api/categories")
+      .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (data?.budget?.allocations) {
+        if (data?.categories?.length) {
           setCategories(
-            data.budget.allocations.map((a: any) => ({
-              id: a.categoryId,
-              name: a.category.name,
-            }))
+            data.categories.map((c: any) => ({ id: c.id, name: c.name }))
           );
         }
       })
@@ -41,14 +60,23 @@ export default function AddTransactionModal({ isOpen, onClose, onSuccess }: Prop
   }, []);
 
   useEffect(() => {
-    if (merchant.trim().length >= 2) {
-      const pred = predictTransactionCategory(merchant, description, parseFloat(amount) || 0);
+    if (!isEditing && merchant.trim().length >= 2) {
+      const pred = predictTransactionCategory(
+        merchant,
+        description,
+        parseFloat(amount) || 0
+      );
       setAiSuggestedCat(pred.suggestedCategory);
       setSelectedCategory(pred.suggestedCategory);
     }
-  }, [merchant, description, amount]);
+  }, [merchant, description, amount, isEditing]);
 
   if (!isOpen) return null;
+
+  const categoryOptions =
+    categories.length > 0
+      ? categories.map((c) => c.name)
+      : DEFAULT_CATEGORIES.map((c) => c.name);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,14 +89,16 @@ export default function AddTransactionModal({ isOpen, onClose, onSuccess }: Prop
       );
 
       const res = await fetch("/api/transactions", {
-        method: "POST",
+        method: isEditing ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          ...(isEditing ? { id: editingTransaction.id } : {}),
           amount: parseFloat(amount),
           type,
           merchant,
           description,
           categoryId: matchedCat?.id,
+          categoryName: selectedCategory,
           paymentMethod,
           date,
           notes,
@@ -79,7 +109,7 @@ export default function AddTransactionModal({ isOpen, onClose, onSuccess }: Prop
         onSuccess();
       } else {
         const err = await res.json();
-        alert(err.error || "Failed to create transaction.");
+        alert(err.error || "Failed to save transaction.");
       }
     } catch (err: any) {
       alert(err.message);
@@ -99,7 +129,9 @@ export default function AddTransactionModal({ isOpen, onClose, onSuccess }: Prop
             <div className="w-8 h-8 rounded-lg bg-[var(--badge-bg)] border border-[var(--badge-border)] text-accent-major flex items-center justify-center">
               <Sparkles className="w-4 h-4" />
             </div>
-            <h2 className="text-lg font-bold text-ink">Record Transaction</h2>
+            <h2 className="text-lg font-bold text-ink">
+              {isEditing ? "Edit Transaction" : "Record Transaction"}
+            </h2>
           </div>
           <button
             onClick={onClose}
@@ -173,11 +205,12 @@ export default function AddTransactionModal({ isOpen, onClose, onSuccess }: Prop
           </div>
 
           {/* AI-Assisted Category Suggestion Pill */}
-          {aiSuggestedCat && (
+          {!isEditing && aiSuggestedCat && (
             <div className="ns-badge flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs">
               <Sparkles className="w-3.5 h-3.5 shrink-0" />
               <span>
-                AI suggested category: <strong className="underline">{aiSuggestedCat}</strong>
+                AI suggested category:{" "}
+                <strong className="underline">{aiSuggestedCat}</strong>
               </span>
               <Check className="w-3.5 h-3.5 ml-auto" />
             </div>
@@ -194,9 +227,9 @@ export default function AddTransactionModal({ isOpen, onClose, onSuccess }: Prop
                 onChange={(e) => setSelectedCategory(e.target.value)}
                 className="ns-input w-full px-3 py-2 text-xs"
               >
-                {DEFAULT_CATEGORIES.map((c) => (
-                  <option key={c.name} value={c.name}>
-                    {c.name}
+                {categoryOptions.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
                   </option>
                 ))}
               </select>
@@ -261,7 +294,13 @@ export default function AddTransactionModal({ isOpen, onClose, onSuccess }: Prop
               disabled={loading || !amount || !merchant}
               className="ns-btn-primary px-5 py-2 text-xs disabled:opacity-50 flex items-center space-x-1.5"
             >
-              <span>{loading ? "Recording..." : "Save Transaction"}</span>
+              <span>
+                {loading
+                  ? "Saving..."
+                  : isEditing
+                  ? "Save Changes"
+                  : "Save Transaction"}
+              </span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>

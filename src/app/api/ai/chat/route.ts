@@ -5,6 +5,25 @@ import { getCurrentMonthString } from "@/lib/constants";
 import { calculateFinancialSummary } from "@/lib/financial-engine/calculator";
 import { generateAssistantResponse, AssistantContext } from "@/lib/ai/assistant";
 
+export const dynamic = "force-dynamic";
+
+export async function GET(request: NextRequest) {
+  const user = await getActiveUser(request);
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const geminiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
+  const aiConsentGiven = user.financialProfile?.aiConsentGiven ?? true;
+
+  return NextResponse.json({
+    geminiConfigured,
+    aiConsentGiven,
+    activeEngine:
+      geminiConfigured && aiConsentGiven ? "gemini-2.5-flash" : "deterministic",
+  });
+}
+
 export async function POST(request: NextRequest) {
   try {
     const user = await getActiveUser(request);
@@ -66,6 +85,7 @@ export async function POST(request: NextRequest) {
       userName: user.fullName,
       occupationType: user.userProfile?.occupationType || "WORKING_PROFESSIONAL",
       currency: user.currency,
+      aiConsentGiven: user.financialProfile?.aiConsentGiven ?? true,
       summary,
       recentTransactions: transactions.slice(0, 15).map((t) => ({
         amount: t.amount,

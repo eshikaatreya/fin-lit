@@ -54,8 +54,8 @@ export async function POST(request: NextRequest) {
     } = body;
 
     const parsedAmount = parseFloat(amount);
-    if (isNaN(parsedAmount) || parsedAmount <= 0) {
-      return NextResponse.json({ error: "Invalid subscription amount." }, { status: 400 });
+    if (!name || isNaN(parsedAmount) || parsedAmount <= 0) {
+      return NextResponse.json({ error: "Valid name and amount are required." }, { status: 400 });
     }
 
     const created = await prisma.subscription.create({
@@ -87,14 +87,73 @@ export async function PUT(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { id, status } = body;
+    const { id, name, amount, billingCycle, nextBillingDate, paymentMethod, status, notes } = body;
+
+    if (!id) {
+      return NextResponse.json({ error: "Subscription ID required." }, { status: 400 });
+    }
+
+    const existing = await prisma.subscription.findFirst({
+      where: { id, userId: user.id },
+    });
+
+    if (!existing) {
+      return NextResponse.json({ error: "Subscription not found." }, { status: 404 });
+    }
+
+    const data: Record<string, any> = {};
+    if (name !== undefined && name.trim()) data.name = name.trim();
+    if (amount !== undefined) {
+      const parsed = parseFloat(amount);
+      if (isNaN(parsed) || parsed <= 0) {
+        return NextResponse.json({ error: "Invalid subscription amount." }, { status: 400 });
+      }
+      if (parsed !== existing.amount) {
+        data.lastPriceChange = existing.amount;
+      }
+      data.amount = parsed;
+    }
+    if (billingCycle !== undefined) data.billingCycle = billingCycle;
+    if (nextBillingDate !== undefined) data.nextBillingDate = new Date(nextBillingDate);
+    if (paymentMethod !== undefined) data.paymentMethod = paymentMethod;
+    if (status !== undefined) data.status = status;
+    if (notes !== undefined) data.notes = notes;
 
     const updated = await prisma.subscription.update({
-      where: { id },
-      data: { status },
+      where: { id: existing.id },
+      data,
+      include: { category: true },
     });
 
     return NextResponse.json({ success: true, subscription: updated });
+  } catch (error: any) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  try {
+    const user = await getActiveUser(request);
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get("id");
+    if (!id) {
+      return NextResponse.json({ error: "Subscription ID required." }, { status: 400 });
+    }
+
+    const existing = await prisma.subscription.findFirst({
+      where: { id, userId: user.id },
+    });
+
+    if (!existing) {
+      return NextResponse.json({ error: "Subscription not found." }, { status: 404 });
+    }
+
+    await prisma.subscription.delete({ where: { id: existing.id } });
+    return NextResponse.json({ success: true });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }

@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Edit2,
+  Trash2,
   Clock,
 } from "lucide-react";
 import { formatINR } from "@/lib/constants";
@@ -101,6 +102,30 @@ export default function BudgetsPage() {
         setNewCatName("");
         setNewCatAllocation("");
         fetchBudgetData();
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleDeleteCustomCategory = async (categoryId: string, categoryName: string) => {
+    if (
+      !confirm(
+        `Delete custom category "${categoryName}"? Any transactions in this category will be safely moved to Miscellaneous.`
+      )
+    ) {
+      return;
+    }
+    try {
+      const res = await fetch(`/api/categories?id=${categoryId}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        fetchBudgetData();
+        fetchReallocationSuggestion();
+      } else {
+        const err = await res.json();
+        alert(err.error || "Unable to delete category.");
       }
     } catch (e) {
       console.error(e);
@@ -276,19 +301,40 @@ export default function BudgetsPage() {
                   </div>
                 </div>
 
-                <button
-                  onClick={() => {
-                    const original = budget.allocations.find(
+                <div className="flex items-center space-x-1">
+                  <button
+                    onClick={() => {
+                      const original = budget.allocations.find(
+                        (a: any) => a.categoryId === cat.categoryId
+                      );
+                      setEditingAlloc(original);
+                      setNewAllocAmount(String(cat.allocatedAmount));
+                    }}
+                    className="p-1.5 rounded-lg text-ink-subtle hover:text-accent-major hover:bg-[var(--badge-bg)] transition-colors"
+                    title="Edit Allocation"
+                  >
+                    <Edit2 className="w-3.5 h-3.5" />
+                  </button>
+                  {(() => {
+                    const original = budget?.allocations?.find(
                       (a: any) => a.categoryId === cat.categoryId
                     );
-                    setEditingAlloc(original);
-                    setNewAllocAmount(String(cat.allocatedAmount));
-                  }}
-                  className="p-1.5 rounded-lg text-ink-subtle hover:text-accent-major hover:bg-[var(--badge-bg)] transition-colors"
-                  title="Edit Allocation"
-                >
-                  <Edit2 className="w-3.5 h-3.5" />
-                </button>
+                    if (original?.category && !original.category.isSystemDefault) {
+                      return (
+                        <button
+                          onClick={() =>
+                            handleDeleteCustomCategory(cat.categoryId, cat.categoryName)
+                          }
+                          className="p-1.5 rounded-lg text-ink-subtle hover:text-[var(--status-danger)] transition-colors"
+                          title="Delete Custom Category"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      );
+                    }
+                    return null;
+                  })()}
+                </div>
               </div>
 
               {/* Progress Bar */}

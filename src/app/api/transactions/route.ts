@@ -263,3 +263,125 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }
+
+export async function PUT(request: NextRequest) {
+  try {
+    const user = await getActiveUser(request);
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const body = await request.json();
+    const {
+      id,
+      amount,
+      type,
+      merchant,
+      description,
+      categoryId,
+      categoryName,
+      paymentMethod,
+      date,
+      notes,
+    } = body;
+
+    if (!id) {
+      return NextResponse.json({ error: "Transaction ID is required." }, { status: 400 });
+    }
+
+    const existing = await prisma.transaction.findFirst({
+      where: { id, userId: user.id },
+    });
+
+    if (!existing) {
+      return NextResponse.json({ error: "Transaction not found." }, { status: 404 });
+    }
+
+    const parsedAmount =
+      amount !== undefined ? parseFloat(amount) : existing.amount;
+    if (isNaN(parsedAmount) || parsedAmount <= 0) {
+      return NextResponse.json({ error: "Amount must be greater than zero." }, { status: 400 });
+    }
+
+    const nextType = type || existing.type;
+    const nextDate = date ? new Date(date) : existing.date;
+    let nextCategoryId = categoryId || existing.categoryId;
+
+    if (!categoryId && categoryName) {
+      const cat = await prisma.transactionCategory.findFirst({
+        where: {
+          name: { equals: categoryName, mode: "insensitive" },
+          OR: [{ isSystemDefault: true }, { userId: user.id }],
+        },
+      });
+      if (cat) nextCategoryId = cat.id;
+    }
+
+    // 1. Roll back old expense impact from old budget month/category
+    if (existing.type === "EXPENSE") {
+      const oldMonth = getCurrentMonthString(new Date(existing.date));
+      const oldBudget = await prisma.budget.findUnique({
+        where: { userId_month: { userId: user.id, month: oldMonth } },
+        include: { allocations: { where: { categoryId: existing.categoryId } } },
+      });
+      if (oldBudget) {
+        if (oldBudget.allocations[0]) {
+          await prisma.budgetAllocation.update({
+            where: { id: oldBudget.allocations[0].id },
+            data: {
+              spentAmount: Math.max(0, oldBudget.allocations[0].spentAmount - existing.amount),
+            },
+          });
+        }
+        await prisma.budget.update({
+          where: { id: oldBudget.id },
+          data: { totalSpent: Math.max(0, oldBudget.totalSpent - existing.amount) },
+        });
+      }
+    }
+
+    // 2. Update the transaction record
+    const updated = await prisma.transaction.update({
+      where: { id: existing.id },
+      data: {
+        amount: parsedAmount,
+        type: nextType,
+        merchant: merchant !== undefined ? merchant.trim() : existing.merchant,
+        description: description !== undefined ? description : existing.description,
+        categoryId: nextCategoryId,
+        paymentMethod: paymentMethod || existing.paymentMethod,
+        date: nextDate,
+        notes: notes !== undefined ? notes : existing.notes,
+      },
+      include: { category: true, paymentSource: true },
+    });
+
+    // 3. Apply new expense impact to new budget month/category
+    if (nextType === "EXPENSE") {
+      const newMonth = getCurrentMonthString(nextDate);
+      const newBudget = await prisma.budget.findUnique({
+        where: { userId_month: { userId: user.id, month: newMonth } },
+        include: { allocations: { where: { categoryId: nextCategoryId } } },
+      });
+      if (newBudget) {
+        if (newBudget.allocations[0]) {
+          await prisma.budgetAllocation.update({
+            where: { id: newBudget.allocations[0].id },
+            data: {
+              spentAmount: newBudget.allocations[0].spentAmount + parsedAmount,
+            },
+          });
+        }
+        await prisma.budget.update({
+          where: { id: newBudget.id },
+          data: { totalSpent: newBudget.totalSpent + parsedAmount },
+        });
+      }
+    }
+
+    return NextResponse.json({ success: true, transaction: updated });
+  } catch (error: any) {
+    console.error("Update transaction error:", error);
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+}

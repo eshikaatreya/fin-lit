@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Plus, CheckCircle2 } from "lucide-react";
+import { Plus, CheckCircle2, Edit2, Trash2 } from "lucide-react";
 import { formatINR } from "@/lib/constants";
 
 export default function SavingsGoalsPage() {
@@ -12,11 +12,13 @@ export default function SavingsGoalsPage() {
   const [loading, setLoading] = useState(true);
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
   const [addFundsGoal, setAddFundsGoal] = useState<any>(null);
   const [addFundsAmount, setAddFundsAmount] = useState("");
 
   const [goalName, setGoalName] = useState("");
   const [targetAmount, setTargetAmount] = useState("");
+  const [savedAmount, setSavedAmount] = useState("");
   const [category, setCategory] = useState("EMERGENCY");
   const [deadline, setDeadline] = useState("");
 
@@ -42,17 +44,51 @@ export default function SavingsGoalsPage() {
     }
   };
 
+  const openNewGoalModal = () => {
+    setEditingGoalId(null);
+    setGoalName("");
+    setTargetAmount("");
+    setSavedAmount("0");
+    setCategory("EMERGENCY");
+    setDeadline("");
+    setIsAddModalOpen(true);
+  };
+
+  const openEditGoalModal = (goal: any) => {
+    setEditingGoalId(goal.id);
+    setGoalName(goal.name);
+    setTargetAmount(String(goal.targetAmount));
+    setSavedAmount(String(goal.currentAmount));
+    setCategory(goal.category || "OTHER");
+    setDeadline(goal.deadline ? new Date(goal.deadline).toISOString().slice(0, 10) : "");
+    setIsAddModalOpen(true);
+  };
+
+  const handleDeleteGoal = async (id: string, name: string) => {
+    if (!confirm(`Delete savings goal "${name}"?`)) return;
+    try {
+      const res = await fetch(`/api/savings-goals?id=${id}`, { method: "DELETE" });
+      if (res.ok) {
+        fetchGoals();
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
   const handleCreateGoal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!goalName || !targetAmount) return;
 
     try {
       const res = await fetch("/api/savings-goals", {
-        method: "POST",
+        method: editingGoalId ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          ...(editingGoalId ? { id: editingGoalId } : {}),
           name: goalName,
           targetAmount: parseFloat(targetAmount),
+          ...(editingGoalId ? { currentAmount: parseFloat(savedAmount) || 0 } : {}),
           category,
           deadline: deadline || null,
         }),
@@ -60,6 +96,7 @@ export default function SavingsGoalsPage() {
 
       if (res.ok) {
         setIsAddModalOpen(false);
+        setEditingGoalId(null);
         setGoalName("");
         setTargetAmount("");
         fetchGoals();
@@ -107,7 +144,7 @@ export default function SavingsGoalsPage() {
         </div>
 
         <button
-          onClick={() => setIsAddModalOpen(true)}
+          onClick={openNewGoalModal}
           className="ns-btn-primary px-4 py-2 text-xs flex items-center space-x-1.5 self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
@@ -231,15 +268,31 @@ export default function SavingsGoalsPage() {
                   <span className="text-ink-subtle text-[11px] tabular-nums">
                     {formatINR(Math.max(0, goal.targetAmount - goal.currentAmount))} to go
                   </span>
-                  <button
-                    onClick={() => {
-                      setAddFundsGoal(goal);
-                      setAddFundsAmount("");
-                    }}
-                    className="ns-btn-secondary px-3 py-1.5 text-xs"
-                  >
-                    + Add Funds
-                  </button>
+                  <div className="flex items-center space-x-1.5">
+                    <button
+                      onClick={() => openEditGoalModal(goal)}
+                      className="p-1.5 rounded-lg text-ink-subtle hover:text-accent-major transition-colors"
+                      title="Edit goal"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => handleDeleteGoal(goal.id, goal.name)}
+                      className="p-1.5 rounded-lg text-ink-subtle hover:text-[var(--status-danger)] transition-colors"
+                      title="Delete goal"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => {
+                        setAddFundsGoal(goal);
+                        setAddFundsAmount("");
+                      }}
+                      className="ns-btn-secondary px-3 py-1.5 text-xs"
+                    >
+                      + Add Funds
+                    </button>
+                  </div>
                 </div>
               </div>
             );
@@ -301,7 +354,7 @@ export default function SavingsGoalsPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1A2130]/75 backdrop-blur-sm">
           <div className="ns-shell w-full max-w-sm p-6 ns-animate-in">
             <h3 className="text-base font-bold text-ink mb-3">
-              Create Savings Goal
+              {editingGoalId ? "Edit Savings Goal" : "Create Savings Goal"}
             </h3>
 
             <form onSubmit={handleCreateGoal} className="space-y-3 text-xs">
@@ -333,6 +386,21 @@ export default function SavingsGoalsPage() {
                   className="ns-input w-full px-3 py-2 font-bold tabular-nums"
                 />
               </div>
+
+              {editingGoalId && (
+                <div>
+                  <label className="block font-bold uppercase tracking-wider text-accent-major mb-1">
+                    Amount Saved So Far (₹ INR)
+                  </label>
+                  <input
+                    type="number"
+                    step="100"
+                    value={savedAmount}
+                    onChange={(e) => setSavedAmount(e.target.value)}
+                    className="ns-input w-full px-3 py-2 font-bold tabular-nums"
+                  />
+                </div>
+              )}
 
               <div>
                 <label className="block font-bold uppercase tracking-wider text-accent-major mb-1">
@@ -373,7 +441,7 @@ export default function SavingsGoalsPage() {
                   Cancel
                 </button>
                 <button type="submit" className="ns-btn-primary px-5 py-2 text-xs">
-                  Create Goal
+                  {editingGoalId ? "Save Changes" : "Create Goal"}
                 </button>
               </div>
             </form>

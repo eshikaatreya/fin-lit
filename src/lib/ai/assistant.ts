@@ -11,6 +11,7 @@ export interface AssistantMessage {
   content: string;
   metadata?: {
     type?: "AFFORDABILITY" | "REALLOCATION" | "SUMMARY" | "INSIGHT" | "GENERAL";
+    engine?: "gemini-2.5-flash" | "deterministic";
     affordability?: AffordabilityAssessment;
     reallocation?: ReallocationRecommendation;
     suggestedActions?: string[];
@@ -21,6 +22,7 @@ export interface AssistantContext {
   userName: string;
   occupationType: string;
   currency: string;
+  aiConsentGiven?: boolean;
   summary: FinancialSummaryReport;
   recentTransactions: Array<{
     amount: number;
@@ -296,22 +298,26 @@ You can ask me questions like:
 export async function generateAssistantResponse(
   userQuery: string,
   ctx: AssistantContext,
-  chatHistory: AssistantMessage[] = []
+  chatHistory: Array<{ role: string; content: string }> = []
 ): Promise<AssistantMessage> {
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
 
-  // If no Gemini key is provided, execute deterministic reasoning engine
-  if (!geminiKey) {
-    return handleFinancialQueryDeterministically(userQuery, ctx);
+  // Strictly enforce user AI consent and fallback cleanly when GEMINI_API_KEY is unset
+  if (!geminiKey || ctx.aiConsentGiven === false) {
+    const det = handleFinancialQueryDeterministically(userQuery, ctx);
+    return {
+      ...det,
+      metadata: { ...det.metadata, engine: "deterministic" },
+    };
   }
 
   try {
-    // LLM Call with strict financial grounding context
+    // LLM Call with strict deterministic financial grounding context
     const systemPrompt = `You are Fin-Lit AI, an intelligent, empathetic, and precision-oriented personal financial advisor for the Indian market.
 You advise ${ctx.userName} (${ctx.occupationType === "STUDENT" ? "College Student" : "Working Professional"}).
 CURRENCY: INR (₹).
 
-STRICT FINANCIAL GROUNDING:
+STRICT FINANCIAL GROUNDING (authoritative backend calculations — never contradict):
 - Total Income: ₹${ctx.summary.totalIncome}
 - Total Spent: ₹${ctx.summary.totalExpenditure}
 - Remaining Budget: ₹${ctx.summary.totalRemainingBudget}
@@ -320,55 +326,69 @@ STRICT FINANCIAL GROUNDING:
 - Days Remaining: ${ctx.summary.daysRemaining}
 
 CATEGORIES:
-${ctx.summary.categoryMetrics.map(c => `- ${c.categoryName}: Allocated ₹${c.allocatedAmount}, Spent ₹${c.spentAmount}, Remaining ₹${c.remainingAmount}, Velocity ₹${c.dailyVelocity}/day, Status: ${c.status}`).join("\n")}
+${ctx.summary.categoryMetrics.map((c) => `- ${c.categoryName}: Allocated ₹${c.allocatedAmount}, Spent ₹${c.spentAmount}, Remaining ₹${c.remainingAmount}, Velocity ₹${c.dailyVelocity}/day, Status: ${c.status}`).join("\n")}
 
 SUBSCRIPTIONS:
-${ctx.subscriptions.map(s => `- ${s.name}: ₹${s.amount} (${s.billingCycle})`).join("\n")}
+${ctx.subscriptions.length ? ctx.subscriptions.map((s) => `- ${s.name}: ₹${s.amount} (${s.billingCycle})`).join("\n") : "- None recorded"}
+
+SAVINGS GOALS:
+${ctx.savingsGoals.length ? ctx.savingsGoals.map((g) => `- ${g.name}: Saved ₹${g.currentAmount} / ₹${g.targetAmount}`).join("\n") : "- None recorded"}
 
 RULES:
-1. Always base all numbers strictly on the authoritative calculations above. NEVER hallucinate or contradict them.
-2. Provide concise, actionable, and encouraging financial guidance.
-3. Suggest practical habits suitable for the Indian context (e.g. UPI payments, canteens, dining out, subscriptions).`;
+1. Base every number strictly on the authoritative calculations above. NEVER invent balances or transactions.
+2. Provide concise, actionable, and encouraging guidance tailored to Indian personal finance (INR ₹, UPI habits, subscriptions, savings goals).`;
+
+    const historyContents = chatHistory.slice(-6).map((m) => ({
+      role: m.role === "assistant" ? "model" : "user",
+      parts: [{ text: m.content }],
+    }));
 
     const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${geminiKey}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: systemPrompt }],
+          },
           contents: [
+            ...historyContents,
             {
               role: "user",
-              parts: [{ text: `${systemPrompt}\n\nUser Question: ${userQuery}` }],
+              parts: [{ text: userQuery }],
             },
           ],
           generationConfig: {
-            temperature: 0.2,
-            maxOutputTokens: 800,
+            temperature: 0.25,
+            maxOutputTokens: 900,
           },
         }),
       }
     );
 
     if (!response.ok) {
-      console.warn("Gemini API call failed, falling back to deterministic reasoning engine");
-      return handleFinancialQueryDeterministically(userQuery, ctx);
+      console.warn("Gemini 2.5 Flash API call failed, falling back to deterministic engine");
+      const det = handleFinancialQueryDeterministically(userQuery, ctx);
+      return { ...det, metadata: { ...det.metadata, engine: "deterministic" } };
     }
 
     const data = await response.json();
     const candidateText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
 
     if (!candidateText) {
-      return handleFinancialQueryDeterministically(userQuery, ctx);
+      const det = handleFinancialQueryDeterministically(userQuery, ctx);
+      return { ...det, metadata: { ...det.metadata, engine: "deterministic" } };
     }
 
     return {
       role: "assistant",
       content: candidateText,
-      metadata: { type: "GENERAL" },
+      metadata: { type: "GENERAL", engine: "gemini-2.5-flash" },
     };
   } catch (error) {
     console.error("Error in AI assistant, falling back to deterministic logic:", error);
-    return handleFinancialQueryDeterministically(userQuery, ctx);
+    const det = handleFinancialQueryDeterministically(userQuery, ctx);
+    return { ...det, metadata: { ...det.metadata, engine: "deterministic" } };
   }
 }

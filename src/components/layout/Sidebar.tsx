@@ -12,6 +12,7 @@ import {
   Target,
   UserCheck,
   Sparkles,
+  ShieldCheck,
 } from "lucide-react";
 
 const NAV_ITEMS = [
@@ -23,12 +24,19 @@ const NAV_ITEMS = [
   { name: "Savings Goals", href: "/savings-goals", icon: Target },
   { name: "Profile & Settings", href: "/settings", icon: UserCheck },
   { name: "Onboarding Wizard", href: "/onboarding", icon: Sparkles },
+  { name: "Security Lab", href: "/security-lab", icon: ShieldCheck },
 ];
 
 export default function Sidebar() {
   const pathname = usePathname();
 
-  if (pathname === "/login" || pathname === "/signup") {
+  if (
+    pathname === "/login" ||
+    pathname === "/signup" ||
+    pathname === "/forgot-password" ||
+    pathname === "/reset-password" ||
+    pathname === "/verify-email"
+  ) {
     return null;
   }
 

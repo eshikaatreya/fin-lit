@@ -23,6 +23,7 @@ export async function getActiveUser(request?: NextRequest) {
       currency: true,
       financialExperience: true,
       onboardingCompleted: true,
+      emailVerified: true,
       createdAt: true,
       updatedAt: true,
       userProfile: true,

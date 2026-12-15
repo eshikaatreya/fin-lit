@@ -42,6 +42,10 @@ export default function SettingsPage() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  // Email verification resend state
+  const [verifyingEmail, setVerifyingEmail] = useState(false);
+  const [verifyFeedback, setVerifyFeedback] = useState<{ msg: string; previewUrl?: string } | null>(null);
+
   useEffect(() => {
     fetchSettings();
   }, []);
@@ -168,6 +172,29 @@ export default function SettingsPage() {
     }
   };
 
+  const handleResendVerification = async () => {
+    setVerifyingEmail(true);
+    setVerifyFeedback(null);
+    try {
+      const res = await fetch("/api/auth/verify-email", { method: "PUT" });
+      const data = await res.json();
+      if (res.ok) {
+        setVerifyFeedback({
+          msg: data.delivered
+            ? "Verification link sent to your email."
+            : "Email delivery preview mode — click below to verify now:",
+          previewUrl: data.previewUrl,
+        });
+      } else {
+        setVerifyFeedback({ msg: data.error || "Unable to send link." });
+      }
+    } catch {
+      setVerifyFeedback({ msg: "Network error." });
+    } finally {
+      setVerifyingEmail(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="max-w-4xl mx-auto space-y-6 animate-pulse">
@@ -218,15 +245,44 @@ export default function SettingsPage() {
             </div>
 
             <div>
-              <label className="block font-bold uppercase tracking-wider text-accent-major mb-1.5">
-                Email Address
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block font-bold uppercase tracking-wider text-accent-major">
+                  Email Address
+                </label>
+                {u?.emailVerified ? (
+                  <span className="ns-badge text-[10px] px-2 py-0.5">
+                    ✓ Verified
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleResendVerification}
+                    disabled={verifyingEmail}
+                    className="text-[11px] font-bold text-accent-major hover:underline disabled:opacity-50"
+                  >
+                    {verifyingEmail ? "Sending..." : "Verify Email →"}
+                  </button>
+                )}
+              </div>
               <input
                 type="email"
                 disabled
                 value={u?.email || ""}
                 className="ns-input w-full px-3.5 py-2 text-sm opacity-60 cursor-not-allowed"
               />
+              {verifyFeedback && (
+                <div className="mt-1.5 text-[11px] text-ink-muted">
+                  <span>{verifyFeedback.msg} </span>
+                  {verifyFeedback.previewUrl && (
+                    <a
+                      href={verifyFeedback.previewUrl}
+                      className="font-bold text-accent-major underline"
+                    >
+                      Open Verification Link
+                    </a>
+                  )}
+                </div>
+              )}
             </div>
 
             <div>

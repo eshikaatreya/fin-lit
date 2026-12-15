@@ -43,8 +43,15 @@ export default function AIAssistantPage() {
   const [testAmount, setTestAmount] = useState("");
   const [affordResult, setAffordResult] = useState<any>(null);
   const [evaluating, setEvaluating] = useState(false);
+  const [activeEngine, setActiveEngine] = useState<"gemini-2.5-flash" | "deterministic">("deterministic");
 
   useEffect(() => {
+    fetch("/api/ai/chat")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.activeEngine) setActiveEngine(data.activeEngine);
+      })
+      .catch(() => {});
     setMessages([
       {
         id: "1",
@@ -87,7 +94,13 @@ You can ask me questions about your spending, test if you can afford upcoming pu
       const res = await fetch("/api/ai/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: textToSend }),
+        body: JSON.stringify({
+          message: textToSend,
+          chatHistory: messages.slice(-6).map((m) => ({
+            role: m.role,
+            content: m.content,
+          })),
+        }),
       });
 
       if (res.ok) {
@@ -277,7 +290,9 @@ You can ask me questions about your spending, test if you can afford upcoming pu
               </div>
             </div>
             <span className="ns-pill text-[10px] px-2.5 py-1 hidden sm:inline-block">
-              Deterministic + LLM
+              {activeEngine === "gemini-2.5-flash"
+                ? "Gemini 2.5 Flash Live"
+                : "Deterministic Engine"}
             </span>
           </div>
 

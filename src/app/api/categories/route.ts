@@ -80,3 +80,67 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }
+
+export async function DELETE(request: NextRequest) {
+  try {
+    const user = await getActiveUser(request);
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get("id");
+    if (!id) {
+      return NextResponse.json({ error: "Category ID is required." }, { status: 400 });
+    }
+
+    const category = await prisma.transactionCategory.findFirst({
+      where: { id, userId: user.id, isSystemDefault: false },
+    });
+
+    if (!category) {
+      return NextResponse.json(
+        { error: "Custom category not found (system default categories cannot be deleted)." },
+        { status: 404 }
+      );
+    }
+
+    // Reassign any transactions under this custom category to Miscellaneous before deleting
+    const fallback = await prisma.transactionCategory.findFirst({
+      where: { isSystemDefault: true, name: "Miscellaneous" },
+    }) || await prisma.transactionCategory.findFirst({
+      where: { isSystemDefault: true },
+    });
+
+    if (fallback) {
+      await prisma.transaction.updateMany({
+        where: { userId: user.id, categoryId: category.id },
+        data: { categoryId: fallback.id },
+      });
+    }
+
+    // Subtract allocation from active budget totalAllocated before cascading allocation deletion
+    const currentMonth = getCurrentMonthString();
+    const budget = await prisma.budget.findUnique({
+      where: { userId_month: { userId: user.id, month: currentMonth } },
+      include: { allocations: { where: { categoryId: category.id } } },
+    });
+
+    if (budget && budget.allocations[0]) {
+      await prisma.budget.update({
+        where: { id: budget.id },
+        data: {
+          totalAllocated: Math.max(
+            0,
+            budget.totalAllocated - budget.allocations[0].allocatedAmount
+          ),
+        },
+      });
+    }
+
+    await prisma.transactionCategory.delete({ where: { id: category.id } });
+    return NextResponse.json({ success: true });
+  } catch (error: any) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+}

@@ -27,7 +27,12 @@ interface NotificationItem {
 
 export default function Navbar() {
   const pathname = usePathname();
-  const isAuthPage = pathname === "/login" || pathname === "/signup";
+  const isAuthPage =
+    pathname === "/login" ||
+    pathname === "/signup" ||
+    pathname === "/forgot-password" ||
+    pathname === "/reset-password" ||
+    pathname === "/verify-email";
 
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
