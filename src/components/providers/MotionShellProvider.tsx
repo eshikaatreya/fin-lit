@@ -15,13 +15,38 @@ import {
   setSoundEnabled,
 } from "@/lib/sound";
 
-export type RouteTransitionPhase = "idle" | "exiting" | "entering";
-export type TransitionStyle = "soft" | "curtain";
+export type RouteTransitionPhase = "idle" | "entering";
+export type WipePhase = "idle" | "entering" | "holding" | "leaving";
+export type TransitionStyle = "content" | "curtain";
+
+const ROUTE_LABELS: Record<string, string> = {
+  "/": "Dashboard",
+  "/transactions": "My Transactions",
+  "/budgets": "Budgets",
+  "/ai-assistant": "Fin-Lit AI",
+  "/subscriptions": "Subscriptions",
+  "/savings-goals": "Savings Goals",
+  "/settings": "Profile & Settings",
+  "/onboarding": "Onboarding Wizard",
+  "/security-lab": "Security Lab",
+  "/login": "Sign In",
+  "/signup": "Create Account",
+  "/forgot-password": "Reset Access",
+  "/reset-password": "Update Password",
+  "/verify-email": "Email Verification",
+};
+
+function getRouteLabel(href: string): string {
+  const clean = href.split("?")[0].split("#")[0];
+  return ROUTE_LABELS[clean] || "Fin-Lit";
+}
 
 interface MotionShellContextValue {
   soundEnabled: boolean;
   toggleSound: () => void;
   routePhase: RouteTransitionPhase;
+  wipePhase: WipePhase;
+  targetLabel: string;
   navigateWithCurtain: (href: string, style?: TransitionStyle) => void;
 }
 
@@ -29,6 +54,8 @@ const MotionShellContext = createContext<MotionShellContextValue>({
   soundEnabled: true,
   toggleSound: () => {},
   routePhase: "idle",
+  wipePhase: "idle",
+  targetLabel: "",
   navigateWithCurtain: () => {},
 });
 
@@ -45,14 +72,15 @@ interface ProviderProps {
 export default function MotionShellProvider({
   children,
   showAppAmbient = true,
-  defaultTransition = "soft",
+  defaultTransition = "content",
 }: ProviderProps) {
   const router = useRouter();
   const pathname = usePathname();
   const [soundOn, setSoundOn] = useState(true);
   const [curtainPhase, setCurtainPhase] = useState<"idle" | "entering" | "leaving">("idle");
+  const [wipePhase, setWipePhase] = useState<WipePhase>("idle");
+  const [targetLabel, setTargetLabel] = useState("");
   const [routePhase, setRoutePhase] = useState<RouteTransitionPhase>("idle");
-  const [sweepActive, setSweepActive] = useState(false);
 
   const isTransitioningRef = useRef(false);
   const pendingModeRef = useRef<TransitionStyle | null>(null);
@@ -89,7 +117,7 @@ export default function MotionShellProvider({
     });
   }, []);
 
-  // React cleanly when Next.js completes a route change
+  // React smoothly when Next.js finishes switching pathname
   useEffect(() => {
     if (prevPathnameRef.current === pathname) return;
     prevPathnameRef.current = pathname;
@@ -103,36 +131,46 @@ export default function MotionShellProvider({
 
     if (prefersReduced) {
       setCurtainPhase("idle");
+      setWipePhase("idle");
       setRoutePhase("idle");
-      setSweepActive(false);
       isTransitioningRef.current = false;
       pendingModeRef.current = null;
       return;
     }
 
     if (pendingModeRef.current === "curtain") {
-      // Calm breath before smoothly unveiling the destination route
+      // Full-screen curtain (Landing -> Auth): 120ms pause then smooth 500ms exit
       scheduleTimer(() => {
         setCurtainPhase("leaving");
         scheduleTimer(() => {
           setCurtainPhase("idle");
           isTransitioningRef.current = false;
           pendingModeRef.current = null;
-        }, 580);
+        }, 540);
+      }, 120);
+    } else if (pendingModeRef.current === "content") {
+      // Content-Area Liquid Wipe: 120ms luxury pause -> 500ms glide out + 450ms incoming page glide-in
+      setWipePhase("holding");
+      scheduleTimer(() => {
+        setWipePhase("leaving");
+        setRoutePhase("entering");
+        scheduleTimer(() => {
+          setWipePhase("idle");
+          setRoutePhase("idle");
+          isTransitioningRef.current = false;
+          pendingModeRef.current = null;
+        }, 520);
       }, 120);
     } else {
-      // Smooth, unhurried glide-in for workspace route changes (including back/forward)
+      // Browser back/forward or unintercepted links: gentle incoming glide-in
       setRoutePhase("entering");
       scheduleTimer(() => {
         setRoutePhase("idle");
-        setSweepActive(false);
-        isTransitioningRef.current = false;
-        pendingModeRef.current = null;
-      }, 600);
+      }, 480);
     }
   }, [pathname, clearTimers, scheduleTimer]);
 
-  // Simplified calm page glide inside workspace; unhurried curtain only when requested (e.g. Landing -> Auth)
+  // Trigger 60fps Content-Area Liquid Wipe (inside signed-in workspace) or full-screen curtain (Landing -> Auth)
   const navigateWithCurtain = useCallback(
     (href: string, style?: TransitionStyle) => {
       if (!href || href === pathname) return;
@@ -152,11 +190,14 @@ export default function MotionShellProvider({
       pendingModeRef.current = resolvedStyle;
       clearTimers();
 
+      const label = getRouteLabel(href);
+      setTargetLabel(label);
+
       if (resolvedStyle === "curtain") {
         setCurtainPhase("entering");
         scheduleTimer(() => {
           router.push(href);
-          // Safety fallback in case navigation is cancelled or resolves to same pathname
+          // Safety release if navigation cancels or stays on same path
           scheduleTimer(() => {
             if (isTransitioningRef.current && pendingModeRef.current === "curtain") {
               setCurtainPhase("leaving");
@@ -164,26 +205,29 @@ export default function MotionShellProvider({
                 setCurtainPhase("idle");
                 isTransitioningRef.current = false;
                 pendingModeRef.current = null;
-              }, 580);
+              }, 540);
             }
-          }, 1600);
-        }, 460);
+          }, 1800);
+        }, 500);
       } else {
-        // Soft, simple workspace transition: calm fade-out + sleek top sweep -> smooth glide-in
-        setRoutePhase("exiting");
-        setSweepActive(true);
+        // Cinematic 60fps Content-Area Liquid Wipe: 500ms sweep in -> route switch -> 120ms pause -> 500ms sweep out
+        setWipePhase("entering");
         scheduleTimer(() => {
+          setWipePhase("holding");
           router.push(href);
-          // Safety fallback so content never stays faded if route doesn't change
+          // Safety release if route cancels or redirects back
           scheduleTimer(() => {
-            if (isTransitioningRef.current && pendingModeRef.current === "soft") {
-              setRoutePhase("idle");
-              setSweepActive(false);
-              isTransitioningRef.current = false;
-              pendingModeRef.current = null;
+            if (isTransitioningRef.current && pendingModeRef.current === "content") {
+              setWipePhase("leaving");
+              scheduleTimer(() => {
+                setWipePhase("idle");
+                setRoutePhase("idle");
+                isTransitioningRef.current = false;
+                pendingModeRef.current = null;
+              }, 520);
             }
-          }, 1400);
-        }, 210);
+          }, 1800);
+        }, 500);
       }
     },
     [pathname, router, defaultTransition, clearTimers, scheduleTimer]
@@ -241,9 +285,12 @@ export default function MotionShellProvider({
     return () => document.removeEventListener("click", handlePointerClick, true);
   }, []);
 
-  // Global scroll-driven blending gradient + top scroll progress bar
+  // 60fps rAF-throttled scroll-driven blending gradient + top scroll progress bar
   useEffect(() => {
-    const handleScroll = () => {
+    let rafId = 0;
+
+    const updateScrollVisuals = () => {
+      rafId = 0;
       const scrollTop = window.scrollY;
       const maxScroll = Math.max(
         1,
@@ -252,7 +299,7 @@ export default function MotionShellProvider({
       const pct = Math.min(100, Math.max(0, (scrollTop / maxScroll) * 100));
 
       if (progressBarRef.current) {
-        progressBarRef.current.style.width = `${pct.toFixed(2)}%`;
+        progressBarRef.current.style.transform = `scaleX(${(pct / 100).toFixed(4)})`;
       }
 
       if (scrollGradRef.current) {
@@ -268,14 +315,30 @@ export default function MotionShellProvider({
       }
     };
 
+    const handleScroll = () => {
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(updateScrollVisuals);
+      }
+    };
+
     window.addEventListener("scroll", handleScroll, { passive: true });
-    handleScroll();
-    return () => window.removeEventListener("scroll", handleScroll);
+    updateScrollVisuals();
+    return () => {
+      window.removeEventListener("scroll", handleScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
   }, [pathname]);
 
   return (
     <MotionShellContext.Provider
-      value={{ soundEnabled: soundOn, toggleSound, routePhase, navigateWithCurtain }}
+      value={{
+        soundEnabled: soundOn,
+        toggleSound,
+        routePhase,
+        wipePhase,
+        targetLabel,
+        navigateWithCurtain,
+      }}
     >
       {/* Blending Scroll Gradient Backdrop for Logged-In App & Auth Screens (No financial motion-picture glyphs here) */}
       {showAppAmbient && (
@@ -284,15 +347,12 @@ export default function MotionShellProvider({
         </div>
       )}
 
-      {/* Top Scroll Progress Bar */}
+      {/* GPU-Composited Top Scroll Progress Bar */}
       <div className="ns-scroll-progress" aria-hidden="true">
         <div className="ns-scroll-progress-bar" ref={progressBarRef} />
       </div>
 
-      {/* Subtle Top Accent Sweep for Workspace Page Transitions */}
-      {sweepActive && <div className="ns-route-sweep" aria-hidden="true" />}
-
-      {/* Left-to-Right Liquid Curtain (Reserved for Public Landing -> Auth Entry) */}
+      {/* Full-Screen Left-to-Right Liquid Curtain (Reserved for Public Landing -> Auth Entry) */}
       <div
         className={`ns-page-transition ${
           curtainPhase === "entering"
@@ -307,7 +367,7 @@ export default function MotionShellProvider({
         <div className="ns-curtain ns-curtain-main">
           <div className="ns-curtain-brand">
             <span className="ns-logo-dot w-3 h-3 rounded-full" />
-            <span>FIN-LIT</span>
+            <span>{targetLabel || "FIN-LIT"}</span>
           </div>
         </div>
       </div>

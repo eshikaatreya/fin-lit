@@ -919,10 +919,12 @@ body {
 .ns-scroll-progress-bar {
   position: relative;
   height: 100%;
-  width: 0%;
+  width: 100%;
+  transform: scaleX(0);
+  transform-origin: left center;
+  will-change: transform;
   background: linear-gradient(90deg, var(--slate) 0%, var(--sky) 55%, var(--cream) 100%);
   box-shadow: 0 0 12px rgba(131, 180, 255, 0.7);
-  transition: width 0.08s linear;
 }
 
 [data-theme="light"] .ns-scroll-progress-bar {
@@ -930,89 +932,199 @@ body {
   box-shadow: 0 0 8px rgba(90, 114, 160, 0.45);
 }
 
-.ns-scroll-progress-bar::after {
-  content: "";
+/* ==========================================================================
+   8b. 60FPS CONTENT-AREA LIQUID WIPE (Signed-In Workspace Navigation)
+       500ms sweep in -> 120ms pause -> 500ms sweep out + 450ms glide-in.
+       Pure GPU translate3d & opacity only; Navbar & Sidebar stay anchored.
+   ========================================================================== */
+.ns-content-wipe {
+  position: fixed;
+  top: 4rem;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 30;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+
+@media (min-width: 1024px) {
+  .ns-content-wipe {
+    left: 16rem;
+  }
+}
+
+.ns-wipe-panel {
   position: absolute;
-  right: -3px;
-  top: 50%;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background-color: var(--cream);
-  box-shadow: 0 0 10px var(--cream), 0 0 16px var(--sky);
-  transform: translateY(-50%);
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(125deg, #141B29 0%, var(--midnight) 55%, #202B42 100%);
+  transform: translate3d(-104%, 0, 0);
+  will-change: transform;
+  backface-visibility: hidden;
+  visibility: hidden;
+  transition: none;
 }
 
-[data-theme="light"] .ns-scroll-progress-bar::after {
-  background-color: var(--slate);
-  box-shadow: 0 0 8px rgba(90, 114, 160, 0.6);
+[data-theme="light"] .ns-wipe-panel {
+  background: linear-gradient(125deg, #F2F4E8 0%, var(--bg-canvas) 55%, #E8ECDB 100%);
 }
 
-/* Simplified, Calm Workspace Route Transition (Signed-In Navigation) */
+.ns-wipe-edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+
+.ns-wipe-edge-right {
+  right: 0;
+  width: 5px;
+  background: linear-gradient(180deg, var(--sky) 0%, var(--cream) 50%, var(--sky) 100%);
+}
+
+.ns-wipe-edge-left {
+  left: 0;
+  width: 4px;
+  background: linear-gradient(180deg, var(--sky) 0%, var(--cream) 50%, var(--sky) 100%);
+  opacity: 0.8;
+}
+
+[data-theme="light"] .ns-wipe-edge-right,
+[data-theme="light"] .ns-wipe-edge-left {
+  background: linear-gradient(180deg, var(--sky) 0%, var(--slate) 52%, var(--sky) 100%);
+}
+
+.ns-wipe-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.85rem 1.45rem;
+  border-radius: 999px;
+  background: rgba(33, 42, 61, 0.72);
+  border: 1px solid rgba(131, 180, 255, 0.32);
+  opacity: 0;
+  transform: translate3d(-22px, 0, 0);
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  transition: none;
+}
+
+[data-theme="light"] .ns-wipe-label {
+  background: rgba(250, 251, 245, 0.9);
+  border-color: rgba(90, 114, 160, 0.34);
+}
+
+.ns-wipe-eyebrow {
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent-major);
+}
+
+.ns-wipe-title {
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  margin-top: 1px;
+}
+
+@keyframes nsWipeEnter {
+  0% {
+    transform: translate3d(-104%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0%, 0, 0);
+  }
+}
+
+@keyframes nsWipeLeave {
+  0% {
+    transform: translate3d(0%, 0, 0);
+  }
+  100% {
+    transform: translate3d(104%, 0, 0);
+  }
+}
+
+@keyframes nsWipeLabelIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(-24px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes nsWipeLabelOut {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(22px, 0, 0);
+  }
+}
+
+.ns-content-wipe.is-entering .ns-wipe-panel {
+  visibility: visible;
+  animation: nsWipeEnter 500ms cubic-bezier(0.45, 0, 0.15, 1) forwards;
+}
+
+.ns-content-wipe.is-entering .ns-wipe-label {
+  animation: nsWipeLabelIn 360ms cubic-bezier(0.22, 1, 0.36, 1) 150ms both;
+}
+
+.ns-content-wipe.is-holding .ns-wipe-panel {
+  visibility: visible;
+  transform: translate3d(0%, 0, 0);
+}
+
+.ns-content-wipe.is-holding .ns-wipe-label {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+.ns-content-wipe.is-leaving .ns-wipe-panel {
+  visibility: visible;
+  animation: nsWipeLeave 500ms cubic-bezier(0.45, 0, 0.15, 1) forwards;
+}
+
+.ns-content-wipe.is-leaving .ns-wipe-label {
+  animation: nsWipeLabelOut 240ms ease forwards;
+}
+
+/* Incoming Page Gentle 60fps Glide-In Reveal (450ms) */
 .ns-route-idle {
   opacity: 1;
-  transform: translate3d(0, 0, 0) scale(1);
-  transition: opacity 240ms cubic-bezier(0.4, 0, 0.2, 1), transform 240ms cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.ns-route-exiting {
-  opacity: 0;
-  transform: translate3d(0, 8px, 0) scale(0.994);
-  transition: opacity 220ms cubic-bezier(0.4, 0, 0.2, 1), transform 220ms cubic-bezier(0.4, 0, 0.2, 1);
-  pointer-events: none;
+  transform: translate3d(0, 0, 0);
 }
 
 @keyframes nsRouteGlideIn {
   0% {
     opacity: 0;
-    transform: translate3d(0, 14px, 0) scale(0.992);
+    transform: translate3d(0, 16px, 0);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .ns-route-entering {
-  animation: nsRouteGlideIn 560ms var(--ease-spring) both;
+  will-change: transform, opacity;
+  animation: nsRouteGlideIn 450ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
 }
 
-/* Subtle Top Shimmer Line During Workspace Route Switch */
-@keyframes nsRouteSweep {
-  0% {
-    transform: translateX(-100%);
-    opacity: 0.9;
-  }
-  70% {
-    transform: translateX(40%);
-    opacity: 1;
-  }
-  100% {
-    transform: translateX(110%);
-    opacity: 0;
-  }
-}
-
-.ns-route-sweep {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 60%;
-  height: 3.5px;
-  z-index: 120;
-  pointer-events: none;
-  border-radius: 999px;
-  background: linear-gradient(90deg, transparent 0%, var(--sky) 50%, var(--cream) 85%, transparent 100%);
-  box-shadow: 0 0 14px rgba(131, 180, 255, 0.75);
-  animation: nsRouteSweep 720ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-[data-theme="light"] .ns-route-sweep {
-  background: linear-gradient(90deg, transparent 0%, var(--sky) 40%, var(--slate) 80%, transparent 100%);
-  box-shadow: 0 0 10px rgba(90, 114, 160, 0.45);
-}
-
-/* Full-Screen Left-to-Right Liquid Curtain (Landing -> Auth Entry, Unhurried Pace) */
+/* Full-Screen Left-to-Right Liquid Curtain (Landing -> Auth Entry, 500ms/120ms/500ms) */
 .ns-page-transition {
   position: fixed;
   inset: 0;
@@ -1023,8 +1135,9 @@ body {
 .ns-curtain {
   position: fixed;
   inset: 0;
-  transform: translateX(-105%);
+  transform: translate3d(-105%, 0, 0);
   will-change: transform;
+  backface-visibility: hidden;
 }
 
 .ns-curtain-accent {
@@ -1049,34 +1162,34 @@ body {
   align-items: center;
   gap: 0.75rem;
   opacity: 0;
-  transform: translateX(-18px);
+  transform: translate3d(-18px, 0, 0);
   transition: opacity 0.28s ease, transform 0.34s var(--ease-spring);
 }
 
 .ns-page-transition.is-entering .ns-curtain-accent {
-  transition: transform 0.5s var(--ease-spring);
-  transform: translateX(0%);
+  transition: transform 500ms cubic-bezier(0.45, 0, 0.15, 1);
+  transform: translate3d(0%, 0, 0);
 }
 
 .ns-page-transition.is-entering .ns-curtain-main {
-  transition: transform 0.54s var(--ease-spring) 0.06s;
-  transform: translateX(0%);
+  transition: transform 520ms cubic-bezier(0.45, 0, 0.15, 1) 55ms;
+  transform: translate3d(0%, 0, 0);
 }
 
 .ns-page-transition.is-entering .ns-curtain-brand {
   opacity: 1;
-  transform: translateX(0);
-  transition-delay: 0.2s;
+  transform: translate3d(0, 0, 0);
+  transition-delay: 200ms;
 }
 
 .ns-page-transition.is-leaving .ns-curtain-main {
-  transition: transform 0.54s var(--ease-spring);
-  transform: translateX(105%);
+  transition: transform 500ms cubic-bezier(0.45, 0, 0.15, 1);
+  transform: translate3d(105%, 0, 0);
 }
 
 .ns-page-transition.is-leaving .ns-curtain-accent {
-  transition: transform 0.58s var(--ease-spring) 0.06s;
-  transform: translateX(105%);
+  transition: transform 520ms cubic-bezier(0.45, 0, 0.15, 1) 55ms;
+  transform: translate3d(105%, 0, 0);
 }
 
 /* ==========================================================================
@@ -1859,16 +1972,17 @@ body {
   .fl-modal-dialog,
   .btn-ripple,
   .ns-route-entering,
-  .ns-route-sweep {
+  .ns-wipe-panel,
+  .ns-wipe-label {
     animation: none !important;
   }
   .ns-btn-primary::before,
   .ns-btn-secondary::before,
   .fl-btn::before,
   .ns-curtain,
-  .fl-cream-scroll-wash,
-  .ns-route-idle,
-  .ns-route-exiting {
+  .ns-wipe-panel,
+  .ns-wipe-label,
+  .fl-cream-scroll-wash {
     transition-duration: 0.01ms !important;
   }
 }
