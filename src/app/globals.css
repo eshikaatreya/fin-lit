@@ -416,13 +416,289 @@ body {
   animation: nsBarGrow 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* ==========================================================================
+   7. CHOREOGRAPHED 4-BEAT OPENING ANIMATION SEQUENCE (~2.2s, Session-Once)
+      Beat 1 (0–420ms):    App frame rise, header glide, glowing beacon scale
+      Beat 2 (240–880ms):  Hero greeting & staggered KPI cards + inner reveal
+      Beat 3 (760–1450ms): Secondary contrast band & lower panels glide up
+      Beat 4 (1150–2200ms):Desktop sidebar horizontal expansion & nav cascade
+   ========================================================================== */
+@keyframes nsOpenFrame {
+  0% {
+    opacity: 0;
+    transform: translateY(34px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes nsOpenHeader {
+  0% {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes nsOpenBeacon {
+  0% {
+    opacity: 0;
+    transform: scale(0.35);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes nsOpenCardPop {
+  0% {
+    opacity: 0;
+    transform: translateY(20px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes nsOpenInnerReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes nsOpenSidebarExpand {
+  0% {
+    width: 0;
+    padding-left: 0;
+    padding-right: 0;
+    opacity: 0;
+    border-right-color: transparent;
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    width: 16rem;
+    padding-left: 1rem;
+    padding-right: 1rem;
+    opacity: 1;
+    border-right-color: var(--border-subtle);
+  }
+}
+
+@keyframes nsOpenNavCascade {
+  0% {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.ns-open-frame {
+  animation: nsOpenFrame 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ns-open-header {
+  animation: nsOpenHeader 0.44s cubic-bezier(0.22, 1, 0.36, 1) 60ms both;
+}
+
+.ns-open-beacon {
+  animation: nsOpenBeacon 0.56s cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+}
+
+.ns-open-hero {
+  animation: nsOpenFrame 0.48s cubic-bezier(0.22, 1, 0.36, 1) 220ms both;
+}
+
+.ns-open-card {
+  animation: nsOpenCardPop 0.46s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ns-open-card-inner {
+  animation: nsOpenInnerReveal 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ns-open-band {
+  animation: nsOpenCardPop 0.5s cubic-bezier(0.22, 1, 0.36, 1) 780ms both;
+}
+
+.ns-open-panel {
+  animation: nsOpenFrame 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (min-width: 1024px) {
+  .ns-open-sidebar {
+    overflow: hidden;
+    white-space: nowrap;
+    animation: nsOpenSidebarExpand 0.58s cubic-bezier(0.22, 1, 0.36, 1) 1140ms both;
+  }
+
+  .ns-open-nav-item {
+    animation: nsOpenNavCascade 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .ns-open-sidebar-footer {
+    animation: nsOpenCardPop 0.44s cubic-bezier(0.22, 1, 0.36, 1) 1860ms both;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ns-animate-in,
   .ns-bar-animate,
-  .ns-logo-dot {
+  .ns-logo-dot,
+  .ns-open-frame,
+  .ns-open-header,
+  .ns-open-beacon,
+  .ns-open-hero,
+  .ns-open-card,
+  .ns-open-card-inner,
+  .ns-open-band,
+  .ns-open-panel,
+  .ns-open-sidebar,
+  .ns-open-nav-item,
+  .ns-open-sidebar-footer {
     animation: none !important;
   }
   * {
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Security learning demo: layered ambient motion with reduced-motion support. */
+.security-lab {
+  isolation: isolate;
+}
+
+.lab-orb {
+  position: absolute;
+  z-index: -1;
+  width: 19rem;
+  height: 19rem;
+  border-radius: 9999px;
+  filter: blur(72px);
+  opacity: 0.15;
+  pointer-events: none;
+  animation: labFloat 13s ease-in-out infinite alternate;
+}
+
+.lab-orb-one {
+  top: 10rem;
+  left: -8rem;
+  background: var(--accent-major);
+}
+
+.lab-orb-two {
+  top: 34rem;
+  right: -8rem;
+  background: #57d6b3;
+  animation-delay: -5s;
+}
+
+.lab-hero {
+  background-image: radial-gradient(ellipse at 78% 10%, var(--badge-bg), transparent 44%);
+}
+
+.lab-grid {
+  position: absolute;
+  inset: 0;
+  opacity: 0.14;
+  background-image: linear-gradient(var(--border-card) 1px, transparent 1px), linear-gradient(90deg, var(--border-card) 1px, transparent 1px);
+  background-size: 34px 34px;
+  mask-image: linear-gradient(90deg, transparent, black 55%, transparent);
+}
+
+.lab-scan {
+  position: absolute;
+  inset: -100% 0 auto;
+  height: 70%;
+  pointer-events: none;
+  background: linear-gradient(transparent, var(--badge-bg), transparent);
+  animation: labScan 8s linear infinite;
+}
+
+.lab-spin {
+  animation: labSpin 18s linear infinite;
+}
+
+.lab-nav-button {
+  transition: transform 220ms cubic-bezier(.2,.8,.2,1), background-color 220ms ease, color 220ms ease, box-shadow 220ms ease;
+}
+
+.lab-nav-button:active {
+  transform: scale(.975);
+}
+
+.lab-nav-active {
+  color: var(--text-primary);
+  background: var(--badge-bg);
+  box-shadow: inset 0 0 0 1px var(--badge-border);
+}
+
+.lab-icon {
+  color: var(--accent-major);
+  background: var(--badge-bg);
+  border: 1px solid var(--badge-border);
+  box-shadow: 0 8px 24px var(--badge-bg);
+}
+
+.lab-severity {
+  color: var(--status-warn);
+  background: var(--status-warn-bg);
+  border: 1px solid color-mix(in srgb, var(--status-warn) 38%, transparent);
+}
+
+.lab-code {
+  background: color-mix(in srgb, var(--bg-card) 86%, transparent);
+  transition: opacity 400ms ease, transform 400ms cubic-bezier(.2,.8,.2,1), box-shadow 400ms ease;
+}
+
+.lab-code-dim {
+  opacity: .62;
+  transform: scale(.985);
+}
+
+.lab-code-lit {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--status-good) 34%, transparent), 0 12px 36px color-mix(in srgb, var(--status-good) 10%, transparent);
+  transform: translateY(-2px);
+}
+
+.lab-result {
+  animation: nsFadeUp 300ms cubic-bezier(.22,1,.36,1) both;
+}
+
+@keyframes labFloat {
+  from { transform: translate3d(0, 0, 0) scale(.92); }
+  to { transform: translate3d(3rem, -2rem, 0) scale(1.08); }
+}
+
+@keyframes labScan {
+  0% { transform: translateY(0); opacity: 0; }
+  12%, 80% { opacity: .8; }
+  100% { transform: translateY(250%); opacity: 0; }
+}
+
+@keyframes labSpin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .lab-orb, .lab-scan, .lab-spin { animation: none !important; }
+  .lab-nav-button, .lab-code, .ns-btn-primary { transition-duration: .01ms !important; }
 }

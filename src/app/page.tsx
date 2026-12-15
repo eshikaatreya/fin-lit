@@ -15,12 +15,14 @@ import {
 import { formatINR } from "@/lib/constants";
 import AddTransactionModal from "@/components/common/AddTransactionModal";
 import ReallocationModal from "@/components/common/ReallocationModal";
+import { useOpeningAnimation } from "@/lib/use-opening-animation";
 
 export default function DashboardPage() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [activeReallocation, setActiveReallocation] = useState<any>(null);
+  const playOpening = useOpeningAnimation("finlit_open_dashboard", 2200, !loading);
 
   useEffect(() => {
     fetchDashboardData();
@@ -69,13 +71,13 @@ export default function DashboardPage() {
   return (
     <div className="space-y-6">
       {/* Northstar Workspace Shell Hero & Health Score */}
-      <section className="ns-shell p-6 sm:p-7 ns-animate-in">
+      <section className={`ns-shell p-6 sm:p-7 ${playOpening ? "ns-open-frame" : "ns-animate-in"}`}>
         <div
           className="flex flex-col md:flex-row md:items-center justify-between gap-5 pb-5"
           style={{ borderBottom: "1px solid var(--border-subtle)" }}
         >
-          <div>
-            <div className="ns-badge inline-flex items-center space-x-1.5 px-3 py-1 text-[11px] uppercase tracking-wider mb-3">
+          <div className={playOpening ? "ns-open-hero" : ""}>
+            <div className={`ns-badge inline-flex items-center space-x-1.5 px-3 py-1 text-[11px] uppercase tracking-wider mb-3 ${playOpening ? "ns-open-beacon" : ""}`}>
               <Sparkles className="w-3.5 h-3.5" />
               <span>Fin-Lit Financial Intelligence Command Centre</span>
             </div>
@@ -99,7 +101,10 @@ export default function DashboardPage() {
           </div>
 
           {/* Health Score Pill Card */}
-          <div className="ns-card px-5 py-3.5 flex items-center space-x-4 shrink-0">
+          <div
+            className={`ns-card px-5 py-3.5 flex items-center space-x-4 shrink-0 ${playOpening ? "ns-open-card" : ""}`}
+            style={playOpening ? { animationDelay: "300ms" } : undefined}
+          >
             <div className="text-right">
               <div className="text-[10px] text-accent-major font-bold uppercase tracking-widest">
                 Financial Health
@@ -112,7 +117,7 @@ export default function DashboardPage() {
                   : "Needs Review"}
               </div>
             </div>
-            <div className="ns-pill w-12 h-12 flex items-center justify-center font-extrabold text-xl font-mono tabular-nums">
+            <div className={`ns-pill w-12 h-12 flex items-center justify-center font-extrabold text-xl font-mono tabular-nums ${playOpening ? "ns-open-beacon" : ""}`}>
               {summary?.healthScore || 78}
             </div>
           </div>
@@ -121,7 +126,10 @@ export default function DashboardPage() {
         {/* Primary 4 Financial Metric Cards inside Workspace Shell */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-5">
           {/* Total Monthly Inflow */}
-          <div className="ns-card ns-card-hover p-5 ns-animate-in ns-delay-1">
+          <div
+            className={`ns-card ns-card-hover p-5 ${playOpening ? "ns-open-card" : "ns-animate-in ns-delay-1"}`}
+            style={playOpening ? { animationDelay: "380ms" } : undefined}
+          >
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-accent-major">
                 Monthly Inflow
@@ -130,16 +138,24 @@ export default function DashboardPage() {
                 <TrendingUp className="w-4 h-4" />
               </div>
             </div>
-            <div className="text-2xl font-extrabold text-ink mt-3 tabular-nums">
-              {formatINR(summary?.totalIncome)}
-            </div>
-            <div className="text-xs text-ink-subtle mt-1">
-              Take-home salary &amp; allowance
+            <div
+              className={playOpening ? "ns-open-card-inner" : ""}
+              style={playOpening ? { animationDelay: "490ms" } : undefined}
+            >
+              <div className="text-2xl font-extrabold text-ink mt-3 tabular-nums">
+                {formatINR(summary?.totalIncome)}
+              </div>
+              <div className="text-xs text-ink-subtle mt-1">
+                Take-home salary &amp; allowance
+              </div>
             </div>
           </div>
 
           {/* Total Expenditure */}
-          <div className="ns-card ns-card-hover p-5 ns-animate-in ns-delay-2">
+          <div
+            className={`ns-card ns-card-hover p-5 ${playOpening ? "ns-open-card" : "ns-animate-in ns-delay-2"}`}
+            style={playOpening ? { animationDelay: "470ms" } : undefined}
+          >
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-accent-major">
                 Total Expenditure
@@ -154,16 +170,24 @@ export default function DashboardPage() {
                 <TrendingDown className="w-4 h-4" />
               </div>
             </div>
-            <div className="text-2xl font-extrabold text-ink mt-3 tabular-nums">
-              {formatINR(summary?.totalExpenditure)}
-            </div>
-            <div className="text-xs text-ink-subtle mt-1">
-              {summary?.budgetUtilizationPercentage}% of allocated budget
+            <div
+              className={playOpening ? "ns-open-card-inner" : ""}
+              style={playOpening ? { animationDelay: "580ms" } : undefined}
+            >
+              <div className="text-2xl font-extrabold text-ink mt-3 tabular-nums">
+                {formatINR(summary?.totalExpenditure)}
+              </div>
+              <div className="text-xs text-ink-subtle mt-1">
+                {summary?.budgetUtilizationPercentage}% of allocated budget
+              </div>
             </div>
           </div>
 
           {/* Remaining Discretionary Budget */}
-          <div className="ns-card ns-card-hover p-5 ns-animate-in ns-delay-3">
+          <div
+            className={`ns-card ns-card-hover p-5 ${playOpening ? "ns-open-card" : "ns-animate-in ns-delay-3"}`}
+            style={playOpening ? { animationDelay: "560ms" } : undefined}
+          >
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-accent-major">
                 Remaining Budget
@@ -172,16 +196,24 @@ export default function DashboardPage() {
                 <Wallet className="w-4 h-4" />
               </div>
             </div>
-            <div className="text-2xl font-extrabold text-accent-major mt-3 tabular-nums">
-              {formatINR(summary?.totalRemainingBudget)}
-            </div>
-            <div className="text-xs text-ink-subtle mt-1">
-              {summary?.daysRemaining} days remaining in month
+            <div
+              className={playOpening ? "ns-open-card-inner" : ""}
+              style={playOpening ? { animationDelay: "670ms" } : undefined}
+            >
+              <div className="text-2xl font-extrabold text-accent-major mt-3 tabular-nums">
+                {formatINR(summary?.totalRemainingBudget)}
+              </div>
+              <div className="text-xs text-ink-subtle mt-1">
+                {summary?.daysRemaining} days remaining in month
+              </div>
             </div>
           </div>
 
           {/* Actual Net Savings */}
-          <div className="ns-card ns-card-hover p-5 ns-animate-in ns-delay-4">
+          <div
+            className={`ns-card ns-card-hover p-5 ${playOpening ? "ns-open-card" : "ns-animate-in ns-delay-4"}`}
+            style={playOpening ? { animationDelay: "650ms" } : undefined}
+          >
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-accent-major">
                 Actual Net Savings
@@ -190,14 +222,19 @@ export default function DashboardPage() {
                 <PiggyBank className="w-4 h-4" />
               </div>
             </div>
-            <div className="text-2xl font-extrabold text-ink mt-3 tabular-nums">
-              {formatINR(summary?.monthlyActualSavings)}
-            </div>
-            <div className="text-xs text-ink-subtle mt-1 flex items-center space-x-1">
-              <span className="text-accent-major font-bold tabular-nums">
-                {summary?.savingsRatePercentage}%
-              </span>
-              <span>savings rate</span>
+            <div
+              className={playOpening ? "ns-open-card-inner" : ""}
+              style={playOpening ? { animationDelay: "760ms" } : undefined}
+            >
+              <div className="text-2xl font-extrabold text-ink mt-3 tabular-nums">
+                {formatINR(summary?.monthlyActualSavings)}
+              </div>
+              <div className="text-xs text-ink-subtle mt-1 flex items-center space-x-1">
+                <span className="text-accent-major font-bold tabular-nums">
+                  {summary?.savingsRatePercentage}%
+                </span>
+                <span>savings rate</span>
+              </div>
             </div>
           </div>
         </div>
@@ -205,7 +242,7 @@ export default function DashboardPage() {
 
       {/* Inverted Contrast Feature Band — Pending AI Reallocation Alert */}
       {recommendations.length > 0 && (
-        <section className="ns-band p-5 sm:p-6 shadow-shell ns-animate-in ns-delay-2 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <section className={`ns-band p-5 sm:p-6 shadow-shell flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${playOpening ? "ns-open-band" : "ns-animate-in ns-delay-2"}`}>
           <div className="flex items-start space-x-3.5">
             <div className="w-10 h-10 rounded-xl bg-[var(--accent-minor)] text-[var(--cream)] flex items-center justify-center shrink-0">
               <Sparkles className="w-5 h-5" />
@@ -250,7 +287,10 @@ export default function DashboardPage() {
       {/* Main Content Grid: Daily Spending Velocity + Category Distribution */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Daily Spending Trend Chart */}
-        <div className="ns-shell p-6 lg:col-span-2 ns-animate-in ns-delay-2">
+        <div
+          className={`ns-shell p-6 lg:col-span-2 ${playOpening ? "ns-open-panel" : "ns-animate-in ns-delay-2"}`}
+          style={playOpening ? { animationDelay: "860ms" } : undefined}
+        >
           <div className="flex items-center justify-between mb-4">
             <div>
               <h2 className="text-base font-bold text-ink">
@@ -295,7 +335,7 @@ export default function DashboardPage() {
                   <div
                     style={{
                       height: `${heightPct}%`,
-                      animationDelay: `${index * 35}ms`,
+                      animationDelay: `${(playOpening ? 1020 : 0) + index * 35}ms`,
                       backgroundColor: isOverSafe
                         ? "var(--status-warn)"
                         : "var(--accent-major)",
@@ -334,7 +374,10 @@ export default function DashboardPage() {
         </div>
 
         {/* Category Breakdown */}
-        <div className="ns-shell p-6 flex flex-col ns-animate-in ns-delay-3">
+        <div
+          className={`ns-shell p-6 flex flex-col ${playOpening ? "ns-open-panel" : "ns-animate-in ns-delay-3"}`}
+          style={playOpening ? { animationDelay: "960ms" } : undefined}
+        >
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base font-bold text-ink">Category Distribution</h2>
             <Link
@@ -392,7 +435,10 @@ export default function DashboardPage() {
       {/* Proactive AI Insights & Recent Transactions Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Proactive Financial Insights List */}
-        <div className="ns-shell p-6 ns-animate-in ns-delay-3">
+        <div
+          className={`ns-shell p-6 ${playOpening ? "ns-open-panel" : "ns-animate-in ns-delay-3"}`}
+          style={playOpening ? { animationDelay: "1060ms" } : undefined}
+        >
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center space-x-2">
               <Sparkles className="w-4 h-4 text-accent-major" />
@@ -424,7 +470,10 @@ export default function DashboardPage() {
         </div>
 
         {/* Recent Transactions List */}
-        <div className="ns-shell p-6 lg:col-span-2 ns-animate-in ns-delay-4">
+        <div
+          className={`ns-shell p-6 lg:col-span-2 ${playOpening ? "ns-open-panel" : "ns-animate-in ns-delay-4"}`}
+          style={playOpening ? { animationDelay: "1140ms" } : undefined}
+        >
           <div className="flex items-center justify-between mb-4">
             <div>
               <h2 className="text-base font-bold text-ink">Recent Transactions</h2>

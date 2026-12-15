@@ -14,6 +14,7 @@ import {
   Sparkles,
   ShieldCheck,
 } from "lucide-react";
+import { useOpeningAnimation } from "@/lib/use-opening-animation";
 
 const NAV_ITEMS = [
   { name: "Dashboard", href: "/", icon: LayoutDashboard },
@@ -29,6 +30,11 @@ const NAV_ITEMS = [
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const playOpening = useOpeningAnimation(
+    "finlit_open_sidebar",
+    2400,
+    pathname === "/"
+  );
 
   if (
     pathname === "/login" ||
@@ -43,12 +49,21 @@ export default function Sidebar() {
   return (
     <>
       {/* Desktop Sidebar */}
-      <aside className="ns-sidebar hidden lg:flex w-64 flex-col p-4 shrink-0">
-        <div className="space-y-1.5">
-          <div className="px-3 py-2 text-[11px] font-bold text-accent-major uppercase tracking-widest">
+      <aside
+        className={`ns-sidebar hidden lg:flex w-64 flex-col p-4 shrink-0 ${
+          playOpening ? "ns-open-sidebar" : ""
+        }`}
+      >
+        <div className="space-y-1.5 min-w-[14rem]">
+          <div
+            className={`px-3 py-2 text-[11px] font-bold text-accent-major uppercase tracking-widest ${
+              playOpening ? "ns-open-nav-item" : ""
+            }`}
+            style={playOpening ? { animationDelay: "1360ms" } : undefined}
+          >
             Workspace
           </div>
-          {NAV_ITEMS.map((item) => {
+          {NAV_ITEMS.map((item, idx) => {
             const Icon = item.icon;
             const isActive = pathname === item.href;
 
@@ -56,7 +71,14 @@ export default function Sidebar() {
               <Link
                 key={item.href}
                 href={item.href}
+                style={
+                  playOpening
+                    ? { animationDelay: `${1420 + idx * 50}ms` }
+                    : undefined
+                }
                 className={`flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm transition-all duration-150 ${
+                  playOpening ? "ns-open-nav-item" : ""
+                } ${
                   isActive
                     ? "bg-[var(--accent-major)] text-[var(--accent-major-text)] font-bold shadow-md translate-x-0.5"
                     : "text-ink-muted hover:text-accent-major hover:bg-[var(--bg-card)] hover:translate-x-0.5 font-medium"
@@ -85,7 +107,11 @@ export default function Sidebar() {
         </div>
 
         {/* Inverted Contrast Band Card (Northstar Signature) */}
-        <div className="ns-band mt-auto p-4 relative overflow-hidden shadow-shell">
+        <div
+          className={`ns-band mt-auto p-4 relative overflow-hidden shadow-shell whitespace-normal min-w-[14rem] ${
+            playOpening ? "ns-open-sidebar-footer" : ""
+          }`}
+        >
           <div className="flex items-center space-x-2 text-xs font-extrabold uppercase tracking-wider mb-1.5 opacity-90">
             <Sparkles className="w-3.5 h-3.5" />
             <span>UPI Passbook Active</span>

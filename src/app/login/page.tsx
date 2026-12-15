@@ -3,12 +3,14 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { Lock, Mail, ArrowRight, ShieldCheck, AlertCircle } from "lucide-react";
+import { useOpeningAnimation } from "@/lib/use-opening-animation";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const playOpening = useOpeningAnimation("finlit_open_login", 1600);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,10 +44,10 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-[calc(100vh-7rem)] flex items-center justify-center py-8 px-4">
-      <div className="w-full max-w-md space-y-6 ns-animate-in">
+      <div className={`w-full max-w-md space-y-6 ${playOpening ? "ns-open-frame" : "ns-animate-in"}`}>
         {/* Brand Intro */}
-        <div className="text-center space-y-2">
-          <div className="ns-badge inline-flex items-center space-x-2 px-3.5 py-1 text-[11px] uppercase tracking-wider">
+        <div className={`text-center space-y-2 ${playOpening ? "ns-open-hero" : ""}`}>
+          <div className={`ns-badge inline-flex items-center space-x-2 px-3.5 py-1 text-[11px] uppercase tracking-wider ${playOpening ? "ns-open-beacon" : ""}`}>
             <ShieldCheck className="w-3.5 h-3.5" />
             <span>Private &amp; Encrypted Personal Finance</span>
           </div>
@@ -58,7 +60,10 @@ export default function LoginPage() {
         </div>
 
         {/* Auth Shell */}
-        <div className="ns-shell p-6 sm:p-8 space-y-5">
+        <div
+          className={`ns-shell p-6 sm:p-8 space-y-5 ${playOpening ? "ns-open-card" : ""}`}
+          style={playOpening ? { animationDelay: "320ms" } : undefined}
+        >
           {error && (
             <div
               className="p-3.5 rounded-xl text-xs font-semibold flex items-start space-x-2 border"
@@ -74,7 +79,10 @@ export default function LoginPage() {
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
+            <div
+              className={playOpening ? "ns-open-card-inner" : ""}
+              style={playOpening ? { animationDelay: "460ms" } : undefined}
+            >
               <label className="block text-[11px] font-bold uppercase tracking-wider text-accent-major mb-1.5">
                 Email Address
               </label>
@@ -92,7 +100,10 @@ export default function LoginPage() {
               </div>
             </div>
 
-            <div>
+            <div
+              className={playOpening ? "ns-open-card-inner" : ""}
+              style={playOpening ? { animationDelay: "560ms" } : undefined}
+            >
               <div className="flex items-center justify-between mb-1.5">
                 <label className="block text-[11px] font-bold uppercase tracking-wider text-accent-major">
                   Password
@@ -118,14 +129,19 @@ export default function LoginPage() {
               </div>
             </div>
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="ns-btn-primary w-full py-3 text-sm flex items-center justify-center space-x-2 disabled:opacity-50"
+            <div
+              className={playOpening ? "ns-open-card-inner" : ""}
+              style={playOpening ? { animationDelay: "660ms" } : undefined}
             >
-              <span>{loading ? "Signing in..." : "Sign In"}</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
+              <button
+                type="submit"
+                disabled={loading}
+                className="ns-btn-primary w-full py-3 text-sm flex items-center justify-center space-x-2 disabled:opacity-50"
+              >
+                <span>{loading ? "Signing in..." : "Sign In"}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
           </form>
 
           <div

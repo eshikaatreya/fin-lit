@@ -15,6 +15,7 @@ import {
   Settings,
 } from "lucide-react";
 import AddTransactionModal from "../common/AddTransactionModal";
+import { useOpeningAnimation } from "@/lib/use-opening-animation";
 
 interface NotificationItem {
   id: string;
@@ -41,6 +42,7 @@ export default function Navbar() {
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const playOpening = useOpeningAnimation("finlit_open_navbar", 900);
 
   useEffect(() => {
     const saved = localStorage.getItem("finlit-theme");
@@ -125,13 +127,13 @@ export default function Navbar() {
 
   return (
     <>
-      <header className="ns-header sticky top-0 z-40 w-full">
+      <header className={`ns-header sticky top-0 z-40 w-full ${playOpening ? "ns-open-header" : ""}`}>
         <div className="flex h-16 items-center justify-between px-4 sm:px-6 lg:px-8">
           {/* Northstar-inspired Glowing Dot Logo */}
           <div className="flex items-center space-x-3">
             <a href="/" className="flex items-center space-x-2.5 group">
               <span
-                className="ns-logo-dot w-3 h-3 rounded-full shrink-0"
+                className={`ns-logo-dot w-3 h-3 rounded-full shrink-0 ${playOpening ? "ns-open-beacon" : ""}`}
                 aria-hidden="true"
               />
               <div>
