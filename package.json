@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "prisma generate && (if [ -n \"$VERCEL\" ]; then prisma db push --skip-generate && node scripts/seed-categories.mjs; fi) && next build",
+    "build": "prisma generate && (if [ -n \"$VERCEL\" ]; then node scripts/ensure-unique-index.mjs && prisma db push --skip-generate && node scripts/seed-categories.mjs; fi) && next build",
     "start": "next start",
     "lint": "next lint",
     "test": "tsx scripts/test-runner.mjs",
