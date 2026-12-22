@@ -3,6 +3,10 @@ import prisma from "@/lib/prisma";
 import { getActiveUser, unauthorizedResponse } from "@/lib/auth-helper";
 import { DEFAULT_CATEGORIES, getCurrentMonthString } from "@/lib/constants";
 import {
+  AI_BUDGET_UNLOCK_DAYS,
+  getAiBudgetEligibility,
+} from "@/lib/financial-engine/ai-budget";
+import {
   assertSameOrigin,
   checkRateLimit,
   getTrustedClientIp,
@@ -59,6 +63,18 @@ export async function POST(request: NextRequest) {
       customAllocations,
       manualAllocations,
     } = parsed.data;
+
+    // Enforce 30-day (1-month) unlock rule for AI-recommended budgets
+    const aiEligibility = getAiBudgetEligibility(activeUser.createdAt);
+    if (budgetPreference === "AI_RECOMMENDED" && !aiEligibility.unlocked) {
+      return NextResponse.json(
+        {
+          error: `AI-recommended budget allocation unlocks after ${AI_BUDGET_UNLOCK_DAYS} days of using Fin-Lit so the AI can learn from your spending data. Please configure your initial budget manually.`,
+          eligibility: aiEligibility,
+        },
+        { status: 403 }
+      );
+    }
 
     const parsedAge =
       typeof age === "number" ? age : activeUser.age;
@@ -221,8 +237,9 @@ export async function POST(request: NextRequest) {
             ? mergedAllocations[cat.id]
             : mergedAllocations[cat.name];
 
-        if (budgetPreference === "MANUAL" && manualVal !== undefined) {
-          allocated = Math.max(0, Math.round(manualVal));
+        if (budgetPreference === "MANUAL") {
+          allocated =
+            manualVal !== undefined ? Math.max(0, Math.round(manualVal)) : 0;
         } else if (def) {
           const pct =
             occupationType === "STUDENT"

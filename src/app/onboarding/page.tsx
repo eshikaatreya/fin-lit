@@ -7,6 +7,8 @@ import {
   ArrowLeft,
   GraduationCap,
   Briefcase,
+  Lock,
+  SlidersHorizontal,
 } from "lucide-react";
 import { formatINR, DEFAULT_CATEGORIES } from "@/lib/constants";
 
@@ -73,10 +75,8 @@ export default function OnboardingPage() {
   const [newCommitName, setNewCommitName] = useState("");
   const [newCommitAmount, setNewCommitAmount] = useState("");
 
-  const [budgetType, setBudgetType] = useState<"AI_RECOMMENDED" | "MANUAL">(
-    "AI_RECOMMENDED"
-  );
-  // Explicit opt-in default: false (Audit Check 12.2)
+  // First-time sign-ups configure their initial budget manually;
+  // AI-recommended budgets unlock after 30 days of spending history.
   const [aiConsentGiven, setAiConsentGiven] = useState(false);
   const [manualAllocations, setManualAllocations] = useState<Record<string, string>>({});
   const [manualCustomized, setManualCustomized] = useState(false);
@@ -93,23 +93,24 @@ export default function OnboardingPage() {
 
   const discretionaryPool = Math.max(0, effectiveIncome - effectiveSavingsTarget);
 
-  const buildAiRecommendedMap = () => {
+  const buildEvenSplitMap = () => {
     const map: Record<string, string> = {};
-    for (const c of DEFAULT_CATEGORIES) {
-      const pct =
-        occupationType === "STUDENT"
-          ? c.suggestedPercentage.student
-          : c.suggestedPercentage.professional;
-      map[c.name] = String(Math.round((discretionaryPool * pct) / 100));
-    }
+    const perCat =
+      DEFAULT_CATEGORIES.length > 0
+        ? Math.floor(discretionaryPool / DEFAULT_CATEGORIES.length)
+        : 0;
+    const remainder = discretionaryPool - perCat * DEFAULT_CATEGORIES.length;
+    DEFAULT_CATEGORIES.forEach((c, idx) => {
+      map[c.name] = String(perCat + (idx === 0 ? remainder : 0));
+    });
     return map;
   };
 
   useEffect(() => {
     if (!manualCustomized) {
-      setManualAllocations(buildAiRecommendedMap());
+      setManualAllocations(buildEvenSplitMap());
     }
-  }, [discretionaryPool, occupationType, manualCustomized]);
+  }, [discretionaryPool, manualCustomized]);
 
   const totalManualAllocated = DEFAULT_CATEGORIES.reduce((sum, c) => {
     const val = parseFloat(manualAllocations[c.name] ?? "0");
@@ -161,18 +162,14 @@ export default function OnboardingPage() {
             category: name.includes("Emergency") ? "EMERGENCY" : "OTHER",
           })),
           commitments,
-          budgetPreference: budgetType,
+          budgetPreference: "MANUAL",
           aiConsentGiven,
-          ...(budgetType === "MANUAL"
-            ? {
-                manualAllocations: Object.fromEntries(
-                  DEFAULT_CATEGORIES.map((c) => {
-                    const num = parseFloat(manualAllocations[c.name] ?? "0");
-                    return [c.name, Number.isFinite(num) && num >= 0 ? Math.round(num) : 0];
-                  })
-                ),
-              }
-            : {}),
+          manualAllocations: Object.fromEntries(
+            DEFAULT_CATEGORIES.map((c) => {
+              const num = parseFloat(manualAllocations[c.name] ?? "0");
+              return [c.name, Number.isFinite(num) && num >= 0 ? Math.round(num) : 0];
+            })
+          ),
         }),
       });
 
@@ -640,48 +637,43 @@ export default function OnboardingPage() {
                 Initial <span className="text-accent-major">Budget Configuration</span>
               </h2>
               <p className="text-xs text-ink-muted">
-                Choose how you want your discretionary pool of{" "}
+                Divide your monthly discretionary pool of{" "}
                 <strong className="text-accent-major font-extrabold tabular-nums">
                   {formatINR(discretionaryPool)}
                 </strong>{" "}
-                divided across categories.
+                manually across categories to start tracking your habits.
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setBudgetType("AI_RECOMMENDED")}
-                className={`ns-card ns-card-hover p-3.5 text-left ${
-                  budgetType === "AI_RECOMMENDED"
-                    ? "border-[var(--accent-major)] bg-[var(--badge-bg)]"
-                    : ""
-                }`}
-              >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="ns-card p-3.5 text-left border-[var(--accent-major)] bg-[var(--badge-bg)]">
                 <div className="flex items-center space-x-1.5 text-accent-major font-bold text-xs mb-1">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>AI Recommended</span>
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>Manual Allocation (Active)</span>
                 </div>
-                <p className="text-[11px] text-ink-subtle">
-                  Calculated using Indian fintech benchmarks tailored for{" "}
-                  {occupationType === "STUDENT" ? "Students" : "Working Professionals"}.
+                <p className="text-[11px] text-ink-muted">
+                  Set your own category limits below. You can adjust any limit anytime in Budgets.
                 </p>
-              </button>
+              </div>
 
-              <button
-                type="button"
-                onClick={() => setBudgetType("MANUAL")}
-                className={`ns-card ns-card-hover p-3.5 text-left ${
-                  budgetType === "MANUAL"
-                    ? "border-[var(--accent-major)] bg-[var(--badge-bg)]"
-                    : ""
-                }`}
+              <div
+                className="ns-card p-3.5 text-left opacity-70 cursor-not-allowed"
+                title="Unlocks after 30 days of using Fin-Lit"
               >
-                <div className="font-bold text-xs text-ink mb-1">Manual Allocation</div>
-                <p className="text-[11px] text-ink-subtle">
-                  Customize individual category limits yourself directly in the budget dashboard.
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <span className="flex items-center space-x-1.5 font-bold text-xs text-ink-muted">
+                    <Lock className="w-3.5 h-3.5 text-accent-major" />
+                    <span>AI-Recommended Budget</span>
+                  </span>
+                  <span className="ns-badge text-[9px] uppercase px-2 py-0.5">
+                    30-Day Unlock
+                  </span>
+                </div>
+                <p className="text-[11px] text-ink-subtle leading-relaxed">
+                  Unlocks after 1 month of using Fin-Lit so the AI has enough real spending data to
+                  allocate your budget smartly.
                 </p>
-              </button>
+              </div>
             </div>
 
             <div className="ns-card p-4 space-y-2.5 text-xs">
@@ -689,107 +681,80 @@ export default function OnboardingPage() {
                 className="font-bold text-accent-major uppercase tracking-wider text-[10px] flex items-center justify-between pb-2 flex-wrap gap-2"
                 style={{ borderBottom: "1px solid var(--border-subtle)" }}
               >
-                <span>
-                  {budgetType === "MANUAL"
-                    ? "Enter Your Monthly Limit per Category (₹)"
-                    : "AI-Calculated Initial Budget (All 12 Categories)"}
-                </span>
-                {budgetType === "MANUAL" && (
-                  <div className="flex items-center space-x-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setManualCustomized(false);
-                        setManualAllocations(buildAiRecommendedMap());
-                      }}
-                      className="text-[10px] font-bold text-accent-major hover:underline"
-                    >
-                      Fill AI Split
-                    </button>
-                    <span className="opacity-40">&bull;</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setManualCustomized(true);
-                        const zeros: Record<string, string> = {};
-                        for (const c of DEFAULT_CATEGORIES) zeros[c.name] = "0";
-                        setManualAllocations(zeros);
-                      }}
-                      className="text-[10px] font-bold text-ink-subtle hover:underline"
-                    >
-                      Clear to ₹0
-                    </button>
-                  </div>
-                )}
+                <span>Enter Your Monthly Limit per Category (₹)</span>
+                <div className="flex items-center space-x-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setManualCustomized(false);
+                      setManualAllocations(buildEvenSplitMap());
+                    }}
+                    className="text-[10px] font-bold text-accent-major hover:underline"
+                  >
+                    Split Evenly
+                  </button>
+                  <span className="opacity-40">&bull;</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setManualCustomized(true);
+                      const zeros: Record<string, string> = {};
+                      for (const c of DEFAULT_CATEGORIES) zeros[c.name] = "0";
+                      setManualAllocations(zeros);
+                    }}
+                    className="text-[10px] font-bold text-ink-subtle hover:underline"
+                  >
+                    Clear to ₹0
+                  </button>
+                </div>
               </div>
 
-              {budgetType === "MANUAL" && (
-                <div className="p-2.5 rounded-xl bg-elevated border border-[var(--border-subtle)] flex items-center justify-between text-[11px] tabular-nums">
-                  <span className="text-ink-muted">
-                    Allocated:{" "}
-                    <strong className="text-ink">{formatINR(totalManualAllocated)}</strong> /{" "}
-                    {formatINR(discretionaryPool)} pool
-                  </span>
-                  <span
-                    className="font-bold"
-                    style={{
-                      color:
-                        totalManualAllocated > discretionaryPool
-                          ? "var(--status-danger)"
-                          : "var(--accent-major)",
-                    }}
-                  >
-                    {totalManualAllocated > discretionaryPool
-                      ? `${formatINR(totalManualAllocated - discretionaryPool)} over pool`
-                      : `${formatINR(discretionaryPool - totalManualAllocated)} unallocated`}
-                  </span>
-                </div>
-              )}
+              <div className="p-2.5 rounded-xl bg-elevated border border-[var(--border-subtle)] flex items-center justify-between text-[11px] tabular-nums">
+                <span className="text-ink-muted">
+                  Allocated:{" "}
+                  <strong className="text-ink">{formatINR(totalManualAllocated)}</strong> /{" "}
+                  {formatINR(discretionaryPool)} pool
+                </span>
+                <span
+                  className="font-bold"
+                  style={{
+                    color:
+                      totalManualAllocated > discretionaryPool
+                        ? "var(--status-danger)"
+                        : "var(--accent-major)",
+                  }}
+                >
+                  {totalManualAllocated > discretionaryPool
+                    ? `${formatINR(totalManualAllocated - discretionaryPool)} over pool`
+                    : `${formatINR(discretionaryPool - totalManualAllocated)} unallocated`}
+                </span>
+              </div>
 
               <div className="max-h-72 overflow-y-auto pr-1 space-y-2">
-                {DEFAULT_CATEGORIES.map((c) => {
-                  const pct =
-                    occupationType === "STUDENT"
-                      ? c.suggestedPercentage.student
-                      : c.suggestedPercentage.professional;
-                  const aiAmt = Math.round((discretionaryPool * pct) / 100);
-
-                  if (budgetType === "MANUAL") {
-                    return (
-                      <div key={c.name} className="flex items-center justify-between gap-3">
-                        <span className="text-ink font-medium">{c.name}</span>
-                        <div className="relative w-32 shrink-0">
-                          <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-subtle font-bold text-xs">
-                            ₹
-                          </span>
-                          <input
-                            type="number"
-                            min="0"
-                            step="1"
-                            value={manualAllocations[c.name] ?? ""}
-                            onChange={(e) => {
-                              setManualCustomized(true);
-                              setManualAllocations((prev) => ({
-                                ...prev,
-                                [c.name]: e.target.value,
-                              }));
-                            }}
-                            className="ns-input w-full pl-6 pr-2.5 py-1.5 text-xs font-bold tabular-nums text-right"
-                          />
-                        </div>
-                      </div>
-                    );
-                  }
-
-                  return (
-                    <div key={c.name} className="flex items-center justify-between">
-                      <span className="text-ink-muted">{c.name}</span>
-                      <span className="font-bold text-ink tabular-nums">
-                        {formatINR(aiAmt)}
+                {DEFAULT_CATEGORIES.map((c) => (
+                  <div key={c.name} className="flex items-center justify-between gap-3">
+                    <span className="text-ink font-medium">{c.name}</span>
+                    <div className="relative w-32 shrink-0">
+                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-subtle font-bold text-xs">
+                        ₹
                       </span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={manualAllocations[c.name] ?? ""}
+                        onChange={(e) => {
+                          setManualCustomized(true);
+                          setManualAllocations((prev) => ({
+                            ...prev,
+                            [c.name]: e.target.value,
+                          }));
+                        }}
+                        className="ns-input w-full pl-6 pr-2.5 py-1.5 text-xs font-bold tabular-nums text-right"
+                      />
                     </div>
-                  );
-                })}
+                  </div>
+                ))}
               </div>
             </div>
 

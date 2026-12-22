@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 import { getActiveUser, unauthorizedResponse } from "@/lib/auth-helper";
 import { getCurrentMonthString } from "@/lib/constants";
 import { calculateFinancialSummary } from "@/lib/financial-engine/calculator";
+import { getAiBudgetEligibility } from "@/lib/financial-engine/ai-budget";
 import {
   assertSameOrigin,
   checkRateLimit,
@@ -86,12 +87,15 @@ export async function GET(request: NextRequest) {
       occupationType: user.userProfile?.occupationType || "WORKING_PROFESSIONAL",
     };
 
+    const aiBudgetEligibility = getAiBudgetEligibility(user.createdAt);
+
     if (!budget) {
       return NextResponse.json({
         budget: null,
         summary: null,
         categories,
         defaults,
+        aiBudgetEligibility,
         month,
       });
     }
@@ -131,7 +135,14 @@ export async function GET(request: NextRequest) {
       })),
     });
 
-    return NextResponse.json({ budget, summary, categories, defaults, month });
+    return NextResponse.json({
+      budget,
+      summary,
+      categories,
+      defaults,
+      aiBudgetEligibility,
+      month,
+    });
   } catch (error) {
     return safeServerError("GET /api/budgets", error);
   }

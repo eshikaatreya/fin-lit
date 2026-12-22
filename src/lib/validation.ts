@@ -213,6 +213,11 @@ export const budgetUpsertSchema = z.object({
     .optional(),
 });
 
+export const aiBudgetRecommendSchema = z.object({
+  totalIncome: finiteNonNegAmount.optional(),
+  savingsTarget: finiteNonNegAmount.optional(),
+});
+
 export const reallocateSchema = z
   .object({
     fromCategoryId: z.string().trim().min(1).max(100),
@@ -373,8 +378,8 @@ export const onboardingSchema = z.object({
     .max(20)
     .optional()
     .default([]),
-  budgetPreference: z.enum(["AI_RECOMMENDED", "MANUAL"]).optional().default("AI_RECOMMENDED"),
-  useAIRecommendation: z.boolean().optional().default(true),
+  budgetPreference: z.enum(["AI_RECOMMENDED", "MANUAL"]).optional().default("MANUAL"),
+  useAIRecommendation: z.boolean().optional().default(false),
   customAllocations: z.record(z.string(), finiteNonNegAmount).optional().default({}),
   manualAllocations: z.record(z.string(), finiteNonNegAmount).optional().default({}),
 });

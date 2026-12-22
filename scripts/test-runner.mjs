@@ -43,6 +43,10 @@ import {
   verifyMfaPendingToken,
   verifySessionToken,
 } from "../src/lib/session.ts";
+import {
+  computeHistoryBackedAiAllocations,
+  getAiBudgetEligibility,
+} from "../src/lib/financial-engine/ai-budget.ts";
 
 let testsPassed = 0;
 let testsFailed = 0;
@@ -322,6 +326,41 @@ not-a-date,UPI/SWIGGY,450.00,,REF1
   assert((await verifySessionToken(mfaJwt)) === null, "Rejects MFA-pending cookie on normal session verification");
   const decodedMfa = await verifyMfaPendingToken(mfaJwt);
   assert(decodedMfa !== null && decodedMfa.mfaPending === true && decodedMfa.sv === 3, "Verifies MFA-pending token only via verifyMfaPendingToken");
+
+  // 6G. 30-Day AI Budget Recommendation Unlock & History-Backed Allocator
+  const refNow = new Date("2026-12-22T00:00:00Z");
+  const day0 = getAiBudgetEligibility(new Date("2026-12-22T00:00:00Z"), refNow);
+  assertEqual(day0.unlocked, false, "AI budget recommendation is locked on Day 0");
+  assertEqual(day0.daysRemaining, 30, "Day 0 shows 30 days remaining to unlock");
+
+  const day29 = getAiBudgetEligibility(new Date("2026-11-23T00:00:00Z"), refNow);
+  assertEqual(day29.unlocked, false, "AI budget recommendation stays locked on Day 29");
+  assertEqual(day29.daysRemaining, 1, "Day 29 shows 1 day remaining to unlock");
+
+  const day30 = getAiBudgetEligibility(new Date("2026-11-22T00:00:00Z"), refNow);
+  assertEqual(day30.unlocked, true, "AI budget recommendation unlocks on Day 30");
+  assertEqual(day30.daysRemaining, 0, "Day 30 shows 0 days remaining");
+
+  const aiRec = computeHistoryBackedAiAllocations({
+    categories: [
+      { id: "c-food", name: "Food & Dining" },
+      { id: "c-groc", name: "Groceries" },
+      { id: "c-ent", name: "Entertainment" },
+    ],
+    historicalExpenses: [
+      { categoryId: "c-food", amount: 9000 },
+      { categoryId: "c-groc", amount: 3000 },
+    ],
+    totalIncome: 50000,
+    savingsTarget: 10000,
+    occupationType: "WORKING_PROFESSIONAL",
+  });
+  const totalAiAlloc = aiRec.allocations.reduce((s, a) => s + a.allocatedAmount, 0);
+  const foodAlloc = aiRec.allocations.find((a) => a.categoryId === "c-food");
+  const entAlloc = aiRec.allocations.find((a) => a.categoryId === "c-ent");
+  assertEqual(aiRec.basedOnRealHistory, true, "Uses real historical spending when expenses exist");
+  assertEqual(totalAiAlloc, 40000, "History-backed AI allocations sum exactly to discretionary pool");
+  assert(foodAlloc.allocatedAmount > entAlloc.allocatedAmount, "Allocates more budget to highest historical spending category");
 
   console.log("\n=======================================================");
   console.log(`🏁 TEST SUMMARY: ${testsPassed} PASSED, ${testsFailed} FAILED`);
