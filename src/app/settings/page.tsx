@@ -27,6 +27,9 @@ export default function SettingsPage() {
   const [fullName, setFullName] = useState("");
   const [mobileNumber, setMobileNumber] = useState("");
   const [age, setAge] = useState("");
+  const [occupationType, setOccupationType] = useState<"STUDENT" | "WORKING_PROFESSIONAL">(
+    "WORKING_PROFESSIONAL"
+  );
   const [financialExperience, setFinancialExperience] = useState("INTERMEDIATE");
   const [monthlyIncome, setMonthlyIncome] = useState("");
   const [monthlySavingsTarget, setMonthlySavingsTarget] = useState("");
@@ -87,6 +90,11 @@ export default function SettingsPage() {
           setFullName(u.fullName || "");
           setMobileNumber(u.mobileNumber || "");
           setAge(u.age ? String(u.age) : "");
+          setOccupationType(
+            u.userProfile?.occupationType === "STUDENT"
+              ? "STUDENT"
+              : "WORKING_PROFESSIONAL"
+          );
           setFinancialExperience(u.financialExperience || "INTERMEDIATE");
           setMonthlyIncome(
             u.userProfile?.monthlyIncome ? String(u.userProfile.monthlyIncome) : ""
@@ -121,6 +129,7 @@ export default function SettingsPage() {
           fullName,
           mobileNumber,
           age: age ? Number(age) : null,
+          occupationType,
           financialExperience,
           monthlyIncome: monthlyIncome ? Number(monthlyIncome) : undefined,
           monthlySavingsTarget: monthlySavingsTarget
@@ -468,16 +477,18 @@ export default function SettingsPage() {
               <label className="block font-bold uppercase tracking-wider text-accent-major mb-1.5">
                 Occupation
               </label>
-              <input
-                type="text"
-                disabled
-                value={
-                  u?.userProfile?.occupationType === "STUDENT"
-                    ? "College Student"
-                    : "Working Professional"
+              <select
+                value={occupationType}
+                onChange={(e) =>
+                  setOccupationType(
+                    e.target.value === "STUDENT" ? "STUDENT" : "WORKING_PROFESSIONAL"
+                  )
                 }
-                className="ns-input w-full px-3.5 py-2 text-sm opacity-60 cursor-not-allowed"
-              />
+                className="ns-input w-full px-3.5 py-2 text-sm"
+              >
+                <option value="WORKING_PROFESSIONAL">Working Professional</option>
+                <option value="STUDENT">College Student</option>
+              </select>
             </div>
 
             <div>

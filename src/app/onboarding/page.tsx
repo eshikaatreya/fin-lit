@@ -20,16 +20,24 @@ export default function OnboardingPage() {
   const [mobileNumber, setMobileNumber] = useState("");
   const [financialExperience, setFinancialExperience] = useState("BEGINNER");
 
+  const [checkingStatus, setCheckingStatus] = useState(true);
+
   useEffect(() => {
     fetch("/api/auth/me")
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data?.user) {
+          // Onboarding is strictly for first-time sign-ups; returning users update details in Profile & Settings
+          if (data.user.onboardingCompleted) {
+            window.location.replace("/settings");
+            return;
+          }
           if (data.user.fullName) setFullName(data.user.fullName);
           if (data.user.email) setEmail(data.user.email);
         }
+        setCheckingStatus(false);
       })
-      .catch(() => {});
+      .catch(() => setCheckingStatus(false));
   }, []);
 
   const [occupationType, setOccupationType] = useState<"STUDENT" | "WORKING_PROFESSIONAL">(
@@ -180,6 +188,16 @@ export default function OnboardingPage() {
       setSubmitting(false);
     }
   };
+
+  if (checkingStatus) {
+    return (
+      <div className="max-w-2xl mx-auto py-6">
+        <div className="ns-shell p-10 text-center text-xs text-ink-subtle animate-pulse">
+          Preparing your workspace...
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-2xl mx-auto py-6">

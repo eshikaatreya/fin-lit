@@ -14,6 +14,7 @@ const AUTH_PATHS = [
   "/forgot-password",
   "/reset-password",
   "/verify-email",
+  "/onboarding",
 ];
 
 const LEGAL_PATHS = ["/privacy", "/terms"];

@@ -25,7 +25,6 @@ const BASE_NAV_ITEMS = [
   { name: "Subscriptions", href: "/subscriptions", icon: CalendarCheck },
   { name: "Savings Goals", href: "/savings-goals", icon: Target },
   { name: "Profile & Settings", href: "/settings", icon: UserCheck },
-  { name: "Onboarding Wizard", href: "/onboarding", icon: Sparkles },
 ];
 
 const SHOW_SECURITY_LAB =
@@ -55,6 +54,7 @@ export default function Sidebar({ authenticated = true }: { authenticated?: bool
 
   if (
     !authenticated ||
+    pathname === "/onboarding" ||
     pathname === "/login" ||
     pathname === "/signup" ||
     pathname === "/forgot-password" ||

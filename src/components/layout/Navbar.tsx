@@ -33,6 +33,7 @@ export default function Navbar({ authenticated = true }: { authenticated?: boole
   const pathname = usePathname();
   const isAuthPage =
     !authenticated ||
+    pathname === "/onboarding" ||
     pathname === "/login" ||
     pathname === "/signup" ||
     pathname === "/forgot-password" ||
@@ -232,19 +233,6 @@ export default function Navbar({ authenticated = true }: { authenticated?: boole
                       >
                         <Settings className="w-3.5 h-3.5 text-accent-major" />
                         <span>Profile &amp; Settings</span>
-                      </Link>
-                      <Link
-                        href="/onboarding"
-                        onClick={(e) => {
-                          setIsUserMenuOpen(false);
-                          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                          e.preventDefault();
-                          navigateWithCurtain("/onboarding");
-                        }}
-                        className="ns-nav-link w-full flex items-center space-x-2 px-3 py-2 rounded-xl text-xs text-ink hover:bg-[var(--bg-card)] transition-colors"
-                      >
-                        <Sparkles className="w-3.5 h-3.5 text-accent-major" />
-                        <span>Onboarding Wizard</span>
                       </Link>
                       <div
                         className="my-1"
