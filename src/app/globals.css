@@ -470,6 +470,28 @@ body {
     box-shadow: 0 0 0 3px var(--badge-bg);
   }
 
+  .ns-no-spin {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+
+  .ns-no-spin::-webkit-outer-spin-button,
+  .ns-no-spin::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  .ns-select {
+    appearance: none;
+    -webkit-appearance: none;
+    -moz-appearance: none;
+  }
+
+  .ns-select option {
+    background-color: var(--bg-elevated);
+    color: var(--text-primary);
+  }
+
   .ns-logo-dot {
     background-color: var(--accent-major);
     box-shadow: var(--logo-glow);

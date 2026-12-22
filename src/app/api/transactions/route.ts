@@ -2,7 +2,6 @@ import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getActiveUser, unauthorizedResponse } from "@/lib/auth-helper";
-import { predictTransactionCategory } from "@/lib/ai/categorizer";
 import { getCurrentMonthString } from "@/lib/constants";
 import {
   assertSameOrigin,
@@ -177,37 +176,8 @@ export async function POST(request: NextRequest) {
     }
 
     if (!targetCategoryId) {
-      const prediction = predictTransactionCategory(
-        merchant,
-        description || "",
-        parsedAmount
-      );
-      aiSuggestedCat = prediction.suggestedCategory;
-
-      const matchedCat = await prisma.transactionCategory.findFirst({
-        where: {
-          name: prediction.suggestedCategory,
-          OR: [{ isSystemDefault: true }, { userId: user.id }],
-        },
-      });
-      if (matchedCat) {
-        targetCategoryId = matchedCat.id;
-      }
-    }
-
-    if (!targetCategoryId) {
-      const miscCat = await prisma.transactionCategory.findFirst({
-        where: {
-          name: "Miscellaneous",
-          OR: [{ isSystemDefault: true }, { userId: user.id }],
-        },
-      });
-      targetCategoryId = miscCat?.id;
-    }
-
-    if (!targetCategoryId) {
       return NextResponse.json(
-        { error: "No valid category available. Please create a category first." },
+        { error: "Selected category is required and must be valid." },
         { status: 400 }
       );
     }

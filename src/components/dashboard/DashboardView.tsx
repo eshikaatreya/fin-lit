@@ -515,7 +515,9 @@ export default function DashboardView() {
                     )}
                   </div>
                   <div>
-                    <div className="font-bold text-ink text-sm">{tx.merchant}</div>
+                    <div className="font-bold text-ink text-sm">
+                      {tx.merchant || tx.category?.name || "General Entry"}
+                    </div>
                     <div className="text-[11px] text-ink-subtle flex items-center space-x-2">
                       <span>{tx.category?.name || "General"}</span>
                       <span>&bull;</span>

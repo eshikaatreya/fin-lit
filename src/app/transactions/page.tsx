@@ -9,6 +9,7 @@ import {
   Edit2,
   FileText,
   Zap,
+  ChevronDown,
 } from "lucide-react";
 import { formatINR, DEFAULT_CATEGORIES, PAYMENT_METHODS } from "@/lib/constants";
 import AddTransactionModal from "@/components/common/AddTransactionModal";
@@ -178,41 +179,50 @@ export default function TransactionsPage() {
             />
           </div>
 
-          <select
-            value={selectedCategory}
-            onChange={(e) => setSelectedCategory(e.target.value)}
-            className="ns-input px-3 py-2 text-xs"
-          >
-            <option value="ALL">All Categories</option>
-            {DEFAULT_CATEGORIES.map((c) => (
-              <option key={c.name} value={c.name}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+          <div className="relative">
+            <select
+              value={selectedCategory}
+              onChange={(e) => setSelectedCategory(e.target.value)}
+              className="ns-input ns-select w-full md:w-auto pl-3 pr-8 py-2 text-xs cursor-pointer"
+            >
+              <option value="ALL">All Categories</option>
+              {DEFAULT_CATEGORIES.map((c) => (
+                <option key={c.name} value={c.name}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="w-3.5 h-3.5 text-accent-major absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
 
-          <select
-            value={selectedMethod}
-            onChange={(e) => setSelectedMethod(e.target.value)}
-            className="ns-input px-3 py-2 text-xs"
-          >
-            <option value="ALL">All Methods</option>
-            {PAYMENT_METHODS.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+          <div className="relative">
+            <select
+              value={selectedMethod}
+              onChange={(e) => setSelectedMethod(e.target.value)}
+              className="ns-input ns-select w-full md:w-auto pl-3 pr-8 py-2 text-xs cursor-pointer"
+            >
+              <option value="ALL">All Methods</option>
+              {PAYMENT_METHODS.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="w-3.5 h-3.5 text-accent-major absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
 
-          <select
-            value={selectedType}
-            onChange={(e) => setSelectedType(e.target.value)}
-            className="ns-input px-3 py-2 text-xs"
-          >
-            <option value="ALL">All Types</option>
-            <option value="EXPENSE">Expense (-)</option>
-            <option value="INCOME">Income (+)</option>
-          </select>
+          <div className="relative">
+            <select
+              value={selectedType}
+              onChange={(e) => setSelectedType(e.target.value)}
+              className="ns-input ns-select w-full md:w-auto pl-3 pr-8 py-2 text-xs cursor-pointer"
+            >
+              <option value="ALL">All Types</option>
+              <option value="EXPENSE">Expense (-)</option>
+              <option value="INCOME">Income (+)</option>
+            </select>
+            <ChevronDown className="w-3.5 h-3.5 text-accent-major absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
         </div>
       </div>
 
@@ -263,7 +273,9 @@ export default function TransactionsPage() {
                       })}
                     </td>
                     <td className="py-3.5 px-4">
-                      <div className="font-bold text-ink">{tx.merchant}</div>
+                      <div className="font-bold text-ink">
+                        {tx.merchant || tx.category?.name || "General Entry"}
+                      </div>
                       {tx.description && (
                         <div className="text-[11px] text-ink-subtle truncate max-w-xs">
                           {tx.description}

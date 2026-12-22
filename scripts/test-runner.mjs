@@ -218,10 +218,12 @@ async function runAllSuites() {
   console.log("\n🛡️  SUITE 6: Security & Hardening Verification");
 
   // 6A. Zod schema input validation (Checks 5.1, 2.2)
-  assert(!transactionCreateSchema.safeParse({ amount: Infinity, merchant: "Swiggy" }).success, "Rejects Infinity transaction amount");
-  assert(!transactionCreateSchema.safeParse({ amount: -250, merchant: "Swiggy" }).success, "Rejects negative transaction amount");
-  assert(!transactionCreateSchema.safeParse({ amount: 250, merchant: "Swiggy", date: "not-a-date" }).success, "Rejects invalid transaction date");
-  assert(transactionCreateSchema.safeParse({ amount: 500, merchant: "HDFC", paymentMethod: "NET_BANKING" }).success, "Accepts NET_BANKING payment method");
+  assert(!transactionCreateSchema.safeParse({ amount: Infinity, categoryName: "Food & Dining" }).success, "Rejects Infinity transaction amount");
+  assert(!transactionCreateSchema.safeParse({ amount: -250, categoryName: "Food & Dining" }).success, "Rejects negative transaction amount");
+  assert(!transactionCreateSchema.safeParse({ amount: 250, categoryName: "Food & Dining", date: "not-a-date" }).success, "Rejects invalid transaction date");
+  assert(!transactionCreateSchema.safeParse({ amount: 250, merchant: "Swiggy" }).success, "Rejects transaction without mandatory Category");
+  assert(transactionCreateSchema.safeParse({ amount: 250, categoryName: "Food & Dining" }).success, "Accepts transaction with mandatory Category and optional Merchant omitted");
+  assert(transactionCreateSchema.safeParse({ amount: 500, categoryName: "Bills & Utilities", merchant: "HDFC", paymentMethod: "NET_BANKING" }).success, "Accepts NET_BANKING payment method");
   assert(!transactionUpdateSchema.safeParse({ id: "not-a-uuid", amount: 100 }).success, "Rejects non-UUID transaction update ID");
   assert(!budgetUpsertSchema.safeParse({ month: "2026-99", totalIncome: 50000 }).success, "Rejects invalid budget month format");
   assert(!budgetUpsertSchema.safeParse({ totalIncome: -1000 }).success, "Rejects negative monthly income");

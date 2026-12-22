@@ -150,27 +150,32 @@ export const PAYMENT_METHOD_ENUM = z.enum([
 
 export const TRANSACTION_TYPE_ENUM = z.enum(["EXPENSE", "INCOME", "TRANSFER"]);
 
-export const transactionCreateSchema = z.object({
-  amount: finitePositiveAmount,
-  type: TRANSACTION_TYPE_ENUM.default("EXPENSE"),
-  date: validDateString.optional(),
-  merchant: z.string().trim().min(1, "Merchant is required.").max(120),
-  description: z.string().trim().max(300).optional().nullable(),
-  categoryId: z.string().trim().min(1).max(100).optional().nullable(),
-  categoryName: z.string().trim().max(80).optional().nullable(),
-  paymentMethod: PAYMENT_METHOD_ENUM.default("UPI"),
-  paymentSourceId: z.string().trim().max(100).optional().nullable(),
-  notes: z.string().trim().max(500).optional().nullable(),
-  isRecurring: z.boolean().optional().default(false),
-  userConfirmedCategory: z.boolean().optional().default(true),
-});
+export const transactionCreateSchema = z
+  .object({
+    amount: finitePositiveAmount,
+    type: TRANSACTION_TYPE_ENUM.default("EXPENSE"),
+    date: validDateString.optional(),
+    merchant: z.string().trim().max(120).optional().default(""),
+    description: z.string().trim().max(300).optional().nullable(),
+    categoryId: z.string().trim().min(1).max(100).optional().nullable(),
+    categoryName: z.string().trim().min(1).max(80).optional().nullable(),
+    paymentMethod: PAYMENT_METHOD_ENUM.default("UPI"),
+    paymentSourceId: z.string().trim().max(100).optional().nullable(),
+    notes: z.string().trim().max(500).optional().nullable(),
+    isRecurring: z.boolean().optional().default(false),
+    userConfirmedCategory: z.boolean().optional().default(true),
+  })
+  .refine((d) => Boolean(d.categoryId || d.categoryName), {
+    message: "Category is required.",
+    path: ["categoryName"],
+  });
 
 export const transactionUpdateSchema = z.object({
   id: z.string().uuid("Invalid transaction ID."),
   amount: finitePositiveAmount.optional(),
   type: TRANSACTION_TYPE_ENUM.optional(),
   date: validDateString.optional(),
-  merchant: z.string().trim().min(1).max(120).optional(),
+  merchant: z.string().trim().max(120).optional(),
   description: z.string().trim().max(300).optional().nullable(),
   categoryId: z.string().trim().min(1).max(100).optional(),
   categoryName: z.string().trim().max(80).optional(),
