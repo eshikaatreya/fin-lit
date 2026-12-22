@@ -516,7 +516,8 @@ export default function SettingsPage() {
               </label>
               <input
                 type="number"
-                step="500"
+                min="0"
+                step="1"
                 value={monthlyIncome}
                 onChange={(e) => setMonthlyIncome(e.target.value)}
                 className="ns-input w-full px-3.5 py-2 font-bold text-sm tabular-nums"
@@ -529,7 +530,8 @@ export default function SettingsPage() {
               </label>
               <input
                 type="number"
-                step="500"
+                min="0"
+                step="1"
                 value={monthlySavingsTarget}
                 onChange={(e) => setMonthlySavingsTarget(e.target.value)}
                 className="ns-input w-full px-3.5 py-2 font-bold text-sm tabular-nums"

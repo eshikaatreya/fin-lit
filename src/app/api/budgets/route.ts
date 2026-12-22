@@ -33,38 +33,67 @@ export async function GET(request: NextRequest) {
     }
     const month = parsedMonth.data;
 
-    const budget = await prisma.budget.findUnique({
-      where: {
-        userId_month: {
-          userId: user.id,
-          month,
-        },
-      },
-      include: {
-        allocations: {
-          include: {
-            category: {
-              select: { id: true, name: true, icon: true, color: true, type: true, isSystemDefault: true },
-            },
+    const [budget, categories] = await Promise.all([
+      prisma.budget.findUnique({
+        where: {
+          userId_month: {
+            userId: user.id,
+            month,
           },
         },
-        transfers: {
-          include: {
-            fromAllocation: {
-              include: { category: { select: { id: true, name: true } } },
-            },
-            toAllocation: {
-              include: { category: { select: { id: true, name: true } } },
+        include: {
+          allocations: {
+            include: {
+              category: {
+                select: { id: true, name: true, icon: true, color: true, type: true, isSystemDefault: true },
+              },
             },
           },
-          orderBy: { transferredAt: "desc" },
-          take: 50,
+          transfers: {
+            include: {
+              fromAllocation: {
+                include: { category: { select: { id: true, name: true } } },
+              },
+              toAllocation: {
+                include: { category: { select: { id: true, name: true } } },
+              },
+            },
+            orderBy: { transferredAt: "desc" },
+            take: 50,
+          },
         },
-      },
-    });
+      }),
+      prisma.transactionCategory.findMany({
+        where: {
+          OR: [{ isSystemDefault: true }, { userId: user.id }],
+        },
+        select: {
+          id: true,
+          name: true,
+          icon: true,
+          color: true,
+          type: true,
+          isSystemDefault: true,
+        },
+        orderBy: [{ isSystemDefault: "desc" }, { name: "asc" }],
+        take: 100,
+      }),
+    ]);
+
+    const defaults = {
+      totalIncome: user.userProfile?.monthlyIncome || 50000,
+      savingsTarget: user.financialProfile?.monthlySavingsTarget || 10000,
+      occupationType: user.userProfile?.occupationType || "WORKING_PROFESSIONAL",
+    };
 
     if (!budget) {
-      return NextResponse.json({ budget: null, summary: null });
+      return NextResponse.json({
+        budget: null,
+        summary: null,
+        categories,
+        defaults,
+        month,
+      });
     }
 
     const startOfMonth = new Date(`${month}-01T00:00:00.000Z`);
@@ -102,7 +131,7 @@ export async function GET(request: NextRequest) {
       })),
     });
 
-    return NextResponse.json({ budget, summary });
+    return NextResponse.json({ budget, summary, categories, defaults, month });
   } catch (error) {
     return safeServerError("GET /api/budgets", error);
   }
@@ -163,9 +192,10 @@ export async function POST(request: NextRequest) {
         create: {
           userId: user.id,
           month,
-          totalIncome: totalIncome ?? 50000,
+          totalIncome: totalIncome ?? user.userProfile?.monthlyIncome ?? 50000,
           totalAllocated: 0,
-          savingsTarget: savingsTarget ?? 10000,
+          savingsTarget:
+            savingsTarget ?? user.financialProfile?.monthlySavingsTarget ?? 10000,
         },
         update: {
           ...(totalIncome !== undefined ? { totalIncome } : {}),
@@ -174,9 +204,7 @@ export async function POST(request: NextRequest) {
       });
 
       if (allocations && allocations.length > 0) {
-        let totalAllocatedSum = 0;
         for (const item of allocations) {
-          totalAllocatedSum += item.allocatedAmount;
           await tx.budgetAllocation.upsert({
             where: {
               budgetId_categoryId: {
@@ -197,9 +225,15 @@ export async function POST(request: NextRequest) {
           });
         }
 
+        // Always compute authoritative totalAllocated from all allocations for this budget
+        const agg = await tx.budgetAllocation.aggregate({
+          where: { budgetId: budget.id },
+          _sum: { allocatedAmount: true },
+        });
+
         await tx.budget.update({
           where: { id: budget.id },
-          data: { totalAllocated: totalAllocatedSum },
+          data: { totalAllocated: agg._sum.allocatedAmount ?? 0 },
         });
       }
 

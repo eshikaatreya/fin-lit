@@ -9,8 +9,11 @@ import {
   Edit2,
   Trash2,
   Clock,
+  SlidersHorizontal,
+  Save,
+  X,
 } from "lucide-react";
-import { formatINR } from "@/lib/constants";
+import { formatINR, DEFAULT_CATEGORIES } from "@/lib/constants";
 import ReallocationModal from "@/components/common/ReallocationModal";
 
 export default function BudgetsPage() {
@@ -18,16 +21,40 @@ export default function BudgetsPage() {
   const [loading, setLoading] = useState(true);
   const [reallocation, setReallocation] = useState<any>(null);
   const [isReallocModalOpen, setIsReallocModalOpen] = useState(false);
+
+  // Single-category quick edit modal
   const [editingAlloc, setEditingAlloc] = useState<any>(null);
   const [newAllocAmount, setNewAllocAmount] = useState("");
+  const [savingSingle, setSavingSingle] = useState(false);
+  const [singleError, setSingleError] = useState<string | null>(null);
+
+  // Bulk Manual Budget Allocation modal
+  const [isManualModalOpen, setIsManualModalOpen] = useState(false);
+  const [manualIncome, setManualIncome] = useState("");
+  const [manualSavingsTarget, setManualSavingsTarget] = useState("");
+  const [manualAmounts, setManualAmounts] = useState<Record<string, string>>({});
+  const [savingManual, setSavingManual] = useState(false);
+  const [manualError, setManualError] = useState<string | null>(null);
+
+  // Custom Category modal
   const [isAddCatOpen, setIsAddCatOpen] = useState(false);
   const [newCatName, setNewCatName] = useState("");
   const [newCatAllocation, setNewCatAllocation] = useState("");
+  const [savingCat, setSavingCat] = useState(false);
+  const [catError, setCatError] = useState<string | null>(null);
+
+  // Page-level success toast
+  const [bannerMsg, setBannerMsg] = useState<string | null>(null);
 
   useEffect(() => {
     fetchBudgetData();
     fetchReallocationSuggestion();
   }, []);
+
+  const showSuccess = (msg: string) => {
+    setBannerMsg(msg);
+    setTimeout(() => setBannerMsg(null), 3500);
+  };
 
   const fetchBudgetData = async () => {
     try {
@@ -56,55 +83,206 @@ export default function BudgetsPage() {
     }
   };
 
-  const handleUpdateAllocation = async (e: React.FormEvent) => {
+  const openManualAllocator = (prefillMode: "current" | "ai" = "current") => {
+    const categories = data?.categories || [];
+    const existingAllocs = data?.budget?.allocations || [];
+    const incomeVal =
+      data?.budget?.totalIncome ?? data?.defaults?.totalIncome ?? 50000;
+    const savingsVal =
+      data?.budget?.savingsTarget ?? data?.defaults?.savingsTarget ?? 10000;
+    const occType = data?.defaults?.occupationType || "WORKING_PROFESSIONAL";
+    const pool = Math.max(0, incomeVal - savingsVal);
+
+    setManualIncome(String(incomeVal));
+    setManualSavingsTarget(String(savingsVal));
+    setManualError(null);
+
+    const map: Record<string, string> = {};
+    for (const cat of categories) {
+      const found = existingAllocs.find((a: any) => a.categoryId === cat.id);
+      if (prefillMode === "current" && found) {
+        map[cat.id] = String(found.allocatedAmount);
+      } else if (prefillMode === "ai" || !found) {
+        const def = DEFAULT_CATEGORIES.find((d) => d.name === cat.name);
+        if (prefillMode === "ai" && def) {
+          const pct =
+            occType === "STUDENT"
+              ? def.suggestedPercentage.student
+              : def.suggestedPercentage.professional;
+          map[cat.id] = String(Math.round((pool * pct) / 100));
+        } else {
+          map[cat.id] = found ? String(found.allocatedAmount) : "0";
+        }
+      }
+    }
+    setManualAmounts(map);
+    setIsManualModalOpen(true);
+  };
+
+  const applyAiSplitInModal = () => {
+    const categories = data?.categories || [];
+    const occType = data?.defaults?.occupationType || "WORKING_PROFESSIONAL";
+    const inc = parseFloat(manualIncome) || 0;
+    const sav = parseFloat(manualSavingsTarget) || 0;
+    const pool = Math.max(0, inc - sav);
+
+    const next: Record<string, string> = {};
+    for (const cat of categories) {
+      const def = DEFAULT_CATEGORIES.find((d) => d.name === cat.name);
+      if (def) {
+        const pct =
+          occType === "STUDENT"
+            ? def.suggestedPercentage.student
+            : def.suggestedPercentage.professional;
+        next[cat.id] = String(Math.round((pool * pct) / 100));
+      } else {
+        next[cat.id] = manualAmounts[cat.id] || "0";
+      }
+    }
+    setManualAmounts(next);
+  };
+
+  const handleSaveManualBudget = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingAlloc || !newAllocAmount) return;
+    setManualError(null);
 
+    const parsedIncome = parseFloat(manualIncome);
+    const parsedSavings = parseFloat(manualSavingsTarget);
+    if (!Number.isFinite(parsedIncome) || parsedIncome < 0) {
+      setManualError("Please enter a valid non-negative monthly income.");
+      return;
+    }
+    if (!Number.isFinite(parsedSavings) || parsedSavings < 0) {
+      setManualError("Please enter a valid non-negative savings target.");
+      return;
+    }
+
+    const categories = data?.categories || [];
+    const allocations = [];
+    for (const cat of categories) {
+      const raw = manualAmounts[cat.id];
+      const val = raw === "" || raw === undefined ? 0 : parseFloat(raw);
+      if (!Number.isFinite(val) || val < 0) {
+        setManualError(`Enter a valid non-negative amount for ${cat.name}.`);
+        return;
+      }
+      allocations.push({
+        categoryId: cat.id,
+        allocatedAmount: Math.round(val * 100) / 100,
+      });
+    }
+
+    setSavingManual(true);
     try {
-      const currentAllocations = data.budget.allocations.map((a: any) => ({
-        categoryId: a.categoryId,
-        allocatedAmount:
-          a.id === editingAlloc.id ? parseFloat(newAllocAmount) : a.allocatedAmount,
-      }));
-
       const res = await fetch("/api/budgets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ allocations: currentAllocations }),
+        body: JSON.stringify({
+          month: data?.month,
+          totalIncome: parsedIncome,
+          savingsTarget: parsedSavings,
+          allocations,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setManualError(json.error || "Failed to save budget allocations.");
+        return;
+      }
+
+      setIsManualModalOpen(false);
+      await fetchBudgetData();
+      fetchReallocationSuggestion();
+      showSuccess("Manual budget allocations saved!");
+    } catch {
+      setManualError("Network error while saving allocations. Please try again.");
+    } finally {
+      setSavingManual(false);
+    }
+  };
+
+  const handleUpdateAllocation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSingleError(null);
+    if (!editingAlloc || newAllocAmount === "") return;
+
+    const parsedAmount = parseFloat(newAllocAmount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount < 0) {
+      setSingleError("Please enter a valid amount (₹0 or higher).");
+      return;
+    }
+
+    setSavingSingle(true);
+    try {
+      const res = await fetch("/api/budgets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          month: data?.month,
+          allocations: [
+            {
+              categoryId: editingAlloc.categoryId,
+              allocatedAmount: Math.round(parsedAmount * 100) / 100,
+            },
+          ],
+        }),
       });
 
-      if (res.ok) {
-        setEditingAlloc(null);
-        fetchBudgetData();
-        fetchReallocationSuggestion();
+      const json = await res.json();
+      if (!res.ok) {
+        setSingleError(json.error || "Unable to update budget allocation.");
+        return;
       }
-    } catch (e) {
-      console.error(e);
+
+      setEditingAlloc(null);
+      await fetchBudgetData();
+      fetchReallocationSuggestion();
+      showSuccess(`Updated ${editingAlloc.categoryName} budget to ${formatINR(parsedAmount)}.`);
+    } catch {
+      setSingleError("Network error. Please try again.");
+    } finally {
+      setSavingSingle(false);
     }
   };
 
   const handleAddCategory = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newCatName) return;
+    setCatError(null);
+    if (!newCatName.trim()) return;
 
+    const parsedInit =
+      newCatAllocation.trim() === "" ? 0 : parseFloat(newCatAllocation);
+    if (!Number.isFinite(parsedInit) || parsedInit < 0) {
+      setCatError("Initial allocation must be ₹0 or higher.");
+      return;
+    }
+
+    setSavingCat(true);
     try {
       const res = await fetch("/api/categories", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: newCatName,
-          initialAllocation: parseFloat(newCatAllocation) || 0,
+          name: newCatName.trim(),
+          initialAllocation: Math.round(parsedInit * 100) / 100,
         }),
       });
 
-      if (res.ok) {
-        setIsAddCatOpen(false);
-        setNewCatName("");
-        setNewCatAllocation("");
-        fetchBudgetData();
+      const json = await res.json();
+      if (!res.ok) {
+        setCatError(json.error || "Unable to create category.");
+        return;
       }
-    } catch (e) {
-      console.error(e);
+
+      setIsAddCatOpen(false);
+      setNewCatName("");
+      setNewCatAllocation("");
+      await fetchBudgetData();
+      showSuccess(`Created custom category "${newCatName.trim()}".`);
+    } catch {
+      setCatError("Network error. Please try again.");
+    } finally {
+      setSavingCat(false);
     }
   };
 
@@ -147,7 +325,22 @@ export default function BudgetsPage() {
 
   const budget = data?.budget;
   const summary = data?.summary;
+  const categories = data?.categories || [];
   const categoryMetrics = summary?.categoryMetrics || [];
+
+  // Categories that exist for the user but don't yet have an allocation row this month
+  const allocatedIds = new Set(categoryMetrics.map((c: any) => c.categoryId));
+  const unallocatedCategories = categories.filter((c: any) => !allocatedIds.has(c.id));
+
+  // Live totals inside the Manual Allocation modal
+  const modalPool = Math.max(
+    0,
+    (parseFloat(manualIncome) || 0) - (parseFloat(manualSavingsTarget) || 0)
+  );
+  const modalTotalAllocated = categories.reduce((sum: number, cat: any) => {
+    const val = parseFloat(manualAmounts[cat.id] ?? "0");
+    return sum + (Number.isFinite(val) && val > 0 ? val : 0);
+  }, 0);
 
   return (
     <div className="space-y-6">
@@ -158,13 +351,23 @@ export default function BudgetsPage() {
             Intelligent <span className="text-accent-major">Budget</span> Management
           </h1>
           <p className="text-sm text-ink-muted mt-1">
-            Real-time category spending velocity, month-end projections, and AI-powered reallocation.
+            Manually allocate category limits, track real-time spending velocity, and review AI reallocations.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <button
-            onClick={() => setIsAddCatOpen(true)}
+            onClick={() => openManualAllocator("current")}
+            className="ns-btn-primary px-4 py-2 text-xs flex items-center space-x-1.5"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span>Manual Allocation</span>
+          </button>
+          <button
+            onClick={() => {
+              setCatError(null);
+              setIsAddCatOpen(true);
+            }}
             className="ns-btn-secondary px-3.5 py-2 text-xs"
           >
             + Add Custom Category
@@ -172,9 +375,9 @@ export default function BudgetsPage() {
           {reallocation ? (
             <button
               onClick={() => setIsReallocModalOpen(true)}
-              className="ns-btn-primary px-4 py-2 text-xs flex items-center space-x-2"
+              className="ns-btn-secondary px-3.5 py-2 text-xs flex items-center space-x-1.5"
             >
-              <Sparkles className="w-4 h-4" />
+              <Sparkles className="w-3.5 h-3.5 text-accent-major" />
               <span>AI Reallocation Proposal</span>
             </button>
           ) : (
@@ -189,16 +392,23 @@ export default function BudgetsPage() {
         </div>
       </div>
 
+      {bannerMsg && (
+        <div className="ns-shell p-3.5 flex items-center space-x-2 text-xs font-bold text-accent-major border border-[var(--badge-border)] ns-animate-in">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{bannerMsg}</span>
+        </div>
+      )}
+
       {/* Top Level Summary Cards */}
       <div className="ns-shell p-4 sm:p-5 ns-animate-in ns-delay-1">
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           {[
-            { label: "Monthly Inflow", val: formatINR(summary?.totalIncome) },
-            { label: "Allocated Budget", val: formatINR(summary?.totalAllocatedBudget) },
-            { label: "Total Spent", val: formatINR(summary?.totalExpenditure) },
-            { label: "Remaining", val: formatINR(summary?.totalRemainingBudget), accent: true },
-            { label: "Savings Target", val: formatINR(budget?.savingsTarget), accent: true },
-            { label: "Budget Consumed", val: `${summary?.budgetUtilizationPercentage}%` },
+            { label: "Monthly Inflow", val: formatINR(summary?.totalIncome ?? data?.defaults?.totalIncome ?? 0) },
+            { label: "Allocated Budget", val: formatINR(summary?.totalAllocatedBudget ?? 0) },
+            { label: "Total Spent", val: formatINR(summary?.totalExpenditure ?? 0) },
+            { label: "Remaining", val: formatINR(summary?.totalRemainingBudget ?? 0), accent: true },
+            { label: "Savings Target", val: formatINR(budget?.savingsTarget ?? data?.defaults?.savingsTarget ?? 0), accent: true },
+            { label: "Budget Consumed", val: `${summary?.budgetUtilizationPercentage ?? 0}%` },
           ].map((stat) => (
             <div key={stat.label} className="ns-card ns-card-hover p-4">
               <span className="text-[10px] uppercase font-bold tracking-wider text-accent-major block">
@@ -215,6 +425,40 @@ export default function BudgetsPage() {
           ))}
         </div>
       </div>
+
+      {/* Empty State when no monthly budget has been configured yet */}
+      {!budget && (
+        <div className="ns-shell p-8 text-center space-y-4 ns-animate-in">
+          <div className="w-12 h-12 mx-auto rounded-2xl bg-[var(--badge-bg)] border border-[var(--badge-border)] text-accent-major flex items-center justify-center">
+            <SlidersHorizontal className="w-6 h-6" />
+          </div>
+          <div className="space-y-1 max-w-md mx-auto">
+            <h2 className="text-lg font-extrabold text-ink">
+              Set Up Your Monthly Budget ({data?.month})
+            </h2>
+            <p className="text-xs text-ink-muted leading-relaxed">
+              You haven&rsquo;t allocated category budgets for this month yet. Allocate every
+              category manually or pre-fill with an AI-recommended Indian benchmark split.
+            </p>
+          </div>
+          <div className="flex items-center justify-center flex-wrap gap-3 pt-1">
+            <button
+              onClick={() => openManualAllocator("current")}
+              className="ns-btn-primary px-5 py-2.5 text-xs inline-flex items-center space-x-1.5"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Allocate Categories Manually</span>
+            </button>
+            <button
+              onClick={() => openManualAllocator("ai")}
+              className="ns-btn-secondary px-5 py-2.5 text-xs inline-flex items-center space-x-1.5"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-accent-major" />
+              <span>Start from AI Recommended Split</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Inverted Contrast Band — AI Reallocation Callout */}
       {reallocation && (
@@ -252,144 +496,335 @@ export default function BudgetsPage() {
       )}
 
       {/* Category Budget Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 ns-animate-in ns-delay-2">
-        {categoryMetrics.map((cat: any) => {
-          const isOver = cat.status === "EXCEEDED";
-          const isWarning = cat.status === "APPROACHING_LIMIT";
-          const statusColor = isOver
-            ? "var(--status-danger)"
-            : isWarning
-            ? "var(--status-warn)"
-            : "var(--accent-major)";
-          const statusBg = isOver
-            ? "var(--status-danger-bg)"
-            : isWarning
-            ? "var(--status-warn-bg)"
-            : "var(--badge-bg)";
+      {categoryMetrics.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 ns-animate-in ns-delay-2">
+          {categoryMetrics.map((cat: any) => {
+            const isOver = cat.status === "EXCEEDED";
+            const isWarning = cat.status === "APPROACHING_LIMIT";
+            const statusColor = isOver
+              ? "var(--status-danger)"
+              : isWarning
+              ? "var(--status-warn)"
+              : "var(--accent-major)";
+            const statusBg = isOver
+              ? "var(--status-danger-bg)"
+              : isWarning
+              ? "var(--status-warn-bg)"
+              : "var(--badge-bg)";
 
-          return (
-            <div
-              key={cat.categoryId}
-              className="ns-card ns-card-hover p-5 space-y-4 relative overflow-hidden"
-            >
-              {/* Category Header */}
-              <div className="flex items-start justify-between">
-                <div>
-                  <h3 className="font-bold text-base text-ink">{cat.categoryName}</h3>
-                  <div className="flex items-center space-x-2 mt-1.5">
-                    <span
-                      style={{ backgroundColor: statusBg, color: statusColor }}
-                      className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full inline-flex items-center space-x-1"
+            return (
+              <div
+                key={cat.categoryId}
+                className="ns-card ns-card-hover p-5 space-y-4 relative overflow-hidden"
+              >
+                {/* Category Header */}
+                <div className="flex items-start justify-between">
+                  <div>
+                    <h3 className="font-bold text-base text-ink">{cat.categoryName}</h3>
+                    <div className="flex items-center space-x-2 mt-1.5">
+                      <span
+                        style={{ backgroundColor: statusBg, color: statusColor }}
+                        className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full inline-flex items-center space-x-1"
+                      >
+                        {isOver ? (
+                          <>
+                            <AlertTriangle className="w-3 h-3" />
+                            <span>Exceeded Limit</span>
+                          </>
+                        ) : isWarning ? (
+                          <>
+                            <Clock className="w-3 h-3" />
+                            <span>Approaching Limit</span>
+                          </>
+                        ) : (
+                          <>
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>Healthy</span>
+                          </>
+                        )}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center space-x-1">
+                    <button
+                      onClick={() => {
+                        setSingleError(null);
+                        setEditingAlloc({
+                          categoryId: cat.categoryId,
+                          categoryName: cat.categoryName,
+                        });
+                        setNewAllocAmount(String(cat.allocatedAmount));
+                      }}
+                      className="p-1.5 rounded-lg text-ink-subtle hover:text-accent-major hover:bg-[var(--badge-bg)] transition-colors"
+                      title="Edit Allocation"
                     >
-                      {isOver ? (
-                        <>
-                          <AlertTriangle className="w-3 h-3" />
-                          <span>Exceeded Limit</span>
-                        </>
-                      ) : isWarning ? (
-                        <>
-                          <Clock className="w-3 h-3" />
-                          <span>Approaching Limit</span>
-                        </>
-                      ) : (
-                        <>
-                          <CheckCircle2 className="w-3 h-3" />
-                          <span>Healthy</span>
-                        </>
-                      )}
-                    </span>
+                      <Edit2 className="w-3.5 h-3.5" />
+                    </button>
+                    {(() => {
+                      const original = budget?.allocations?.find(
+                        (a: any) => a.categoryId === cat.categoryId
+                      );
+                      if (original?.category && !original.category.isSystemDefault) {
+                        return (
+                          <button
+                            onClick={() =>
+                              handleDeleteCustomCategory(cat.categoryId, cat.categoryName)
+                            }
+                            className="p-1.5 rounded-lg text-ink-subtle hover:text-[var(--status-danger)] transition-colors"
+                            title="Delete Custom Category"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        );
+                      }
+                      return null;
+                    })()}
                   </div>
                 </div>
 
-                <div className="flex items-center space-x-1">
-                  <button
-                    onClick={() => {
-                      const original = budget.allocations.find(
-                        (a: any) => a.categoryId === cat.categoryId
-                      );
-                      setEditingAlloc(original);
-                      setNewAllocAmount(String(cat.allocatedAmount));
-                    }}
-                    className="p-1.5 rounded-lg text-ink-subtle hover:text-accent-major hover:bg-[var(--badge-bg)] transition-colors"
-                    title="Edit Allocation"
-                  >
-                    <Edit2 className="w-3.5 h-3.5" />
-                  </button>
-                  {(() => {
-                    const original = budget?.allocations?.find(
-                      (a: any) => a.categoryId === cat.categoryId
-                    );
-                    if (original?.category && !original.category.isSystemDefault) {
-                      return (
-                        <button
-                          onClick={() =>
-                            handleDeleteCustomCategory(cat.categoryId, cat.categoryName)
-                          }
-                          className="p-1.5 rounded-lg text-ink-subtle hover:text-[var(--status-danger)] transition-colors"
-                          title="Delete Custom Category"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      );
-                    }
-                    return null;
-                  })()}
+                {/* Progress Bar */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs tabular-nums">
+                    <span className="text-ink-subtle font-medium">
+                      Spent: {formatINR(cat.spentAmount)}
+                    </span>
+                    <span className="font-bold text-ink">
+                      Allocated: {formatINR(cat.allocatedAmount)}
+                    </span>
+                  </div>
+                  <div className="w-full h-2.5 rounded-full bg-elevated border border-[var(--border-subtle)] overflow-hidden">
+                    <div
+                      style={{
+                        width: `${Math.min(100, cat.percentageConsumed)}%`,
+                        backgroundColor: statusColor,
+                      }}
+                      className="h-full rounded-full transition-all duration-500"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-ink-subtle tabular-nums">
+                    <span>{cat.percentageConsumed}% consumed</span>
+                    <span>{formatINR(cat.remainingAmount)} remaining</span>
+                  </div>
+                </div>
+
+                {/* Velocity & Projection Metrics */}
+                <div className="p-3 rounded-xl bg-elevated border border-[var(--border-subtle)] grid grid-cols-2 gap-2 text-xs tabular-nums">
+                  <div>
+                    <span className="text-[10px] text-accent-major uppercase tracking-wider block font-bold">
+                      Current Velocity
+                    </span>
+                    <span className="font-bold text-ink">
+                      {formatINR(cat.dailyVelocity)} / day
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-accent-major uppercase tracking-wider block font-bold">
+                      Month-End Est.
+                    </span>
+                    <span
+                      className="font-bold"
+                      style={{
+                        color: cat.variance < 0 ? "var(--status-danger)" : "var(--text-primary)",
+                      }}
+                    >
+                      {formatINR(cat.projectedMonthEndSpend)}
+                    </span>
+                  </div>
                 </div>
               </div>
+            );
+          })}
+        </div>
+      )}
 
-              {/* Progress Bar */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs tabular-nums">
-                  <span className="text-ink-subtle font-medium">
-                    Spent: {formatINR(cat.spentAmount)}
-                  </span>
-                  <span className="font-bold text-ink">
-                    Allocated: {formatINR(cat.allocatedAmount)}
-                  </span>
-                </div>
-                <div className="w-full h-2.5 rounded-full bg-elevated border border-[var(--border-subtle)] overflow-hidden">
-                  <div
-                    style={{
-                      width: `${Math.min(100, cat.percentageConsumed)}%`,
-                      backgroundColor: statusColor,
-                    }}
-                    className="h-full rounded-full transition-all duration-500"
+      {/* Unallocated Categories Strip (lets user click any missing category to allocate it) */}
+      {budget && unallocatedCategories.length > 0 && (
+        <div className="ns-shell p-4 space-y-2.5 text-xs">
+          <div className="font-bold uppercase tracking-wider text-[10px] text-accent-major">
+            Unallocated Categories (Click to set a monthly budget)
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {unallocatedCategories.map((cat: any) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => {
+                  setSingleError(null);
+                  setEditingAlloc({ categoryId: cat.id, categoryName: cat.name });
+                  setNewAllocAmount("0");
+                }}
+                className="ns-card ns-card-hover px-3 py-1.5 text-xs font-semibold text-ink-muted hover:text-accent-major"
+              >
+                + {cat.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Manual Budget Allocation Modal */}
+      {isManualModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1A2130]/75 backdrop-blur-sm">
+          <div className="ns-shell w-full max-w-2xl p-6 ns-animate-in max-h-[90vh] flex flex-col">
+            <div className="flex items-start justify-between gap-3 pb-3" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+              <div>
+                <h3 className="text-base font-extrabold text-ink">
+                  Manual Budget Allocation ({data?.month})
+                </h3>
+                <p className="text-xs text-ink-subtle mt-0.5">
+                  Customize your monthly inflow, savings goal, and exact INR limit for every category.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsManualModalOpen(false)}
+                className="p-1.5 rounded-lg text-ink-subtle hover:text-ink"
+                aria-label="Close manual allocation modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {manualError && (
+              <div
+                className="mt-3 p-3 rounded-xl text-xs font-semibold border"
+                style={{
+                  backgroundColor: "var(--status-danger-bg)",
+                  borderColor: "var(--status-danger)",
+                  color: "var(--status-danger)",
+                }}
+              >
+                {manualError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveManualBudget} className="flex flex-col flex-1 min-h-0 mt-4 space-y-4">
+              {/* Income & Savings Target */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div>
+                  <label className="block font-bold uppercase tracking-wider text-accent-major mb-1">
+                    Monthly Income / Allowance (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    required
+                    value={manualIncome}
+                    onChange={(e) => setManualIncome(e.target.value)}
+                    className="ns-input w-full px-3 py-2 text-sm font-bold tabular-nums"
                   />
                 </div>
-                <div className="flex items-center justify-between text-[11px] text-ink-subtle tabular-nums">
-                  <span>{cat.percentageConsumed}% consumed</span>
-                  <span>{formatINR(cat.remainingAmount)} remaining</span>
+                <div>
+                  <label className="block font-bold uppercase tracking-wider text-accent-major mb-1">
+                    Monthly Savings Target (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    required
+                    value={manualSavingsTarget}
+                    onChange={(e) => setManualSavingsTarget(e.target.value)}
+                    className="ns-input w-full px-3 py-2 text-sm font-bold tabular-nums"
+                  />
                 </div>
               </div>
 
-              {/* Velocity & Projection Metrics */}
-              <div className="p-3 rounded-xl bg-elevated border border-[var(--border-subtle)] grid grid-cols-2 gap-2 text-xs tabular-nums">
+              {/* Live Discretionary Pool Tracker + Quick Fill */}
+              <div className="ns-card p-3 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
                 <div>
-                  <span className="text-[10px] text-accent-major uppercase tracking-wider block font-bold">
-                    Current Velocity
-                  </span>
-                  <span className="font-bold text-ink">
-                    {formatINR(cat.dailyVelocity)} / day
-                  </span>
+                  <span className="text-ink-muted">Allocated: </span>
+                  <strong className="text-ink">{formatINR(modalTotalAllocated)}</strong>
+                  <span className="text-ink-subtle"> / {formatINR(modalPool)} discretionary pool</span>
                 </div>
-                <div>
-                  <span className="text-[10px] text-accent-major uppercase tracking-wider block font-bold">
-                    Month-End Est.
-                  </span>
+                <div className="flex items-center space-x-3">
                   <span
                     className="font-bold"
                     style={{
-                      color: cat.variance < 0 ? "var(--status-danger)" : "var(--text-primary)",
+                      color:
+                        modalTotalAllocated > modalPool
+                          ? "var(--status-danger)"
+                          : "var(--accent-major)",
                     }}
                   >
-                    {formatINR(cat.projectedMonthEndSpend)}
+                    {modalTotalAllocated > modalPool
+                      ? `${formatINR(modalTotalAllocated - modalPool)} over pool`
+                      : `${formatINR(modalPool - modalTotalAllocated)} left`}
                   </span>
+                  <button
+                    type="button"
+                    onClick={applyAiSplitInModal}
+                    className="text-[11px] font-bold text-accent-major hover:underline"
+                  >
+                    Auto-Fill AI Split
+                  </button>
                 </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
+
+              {/* Category Inputs List */}
+              <div className="flex-1 overflow-y-auto pr-1 space-y-2">
+                {categories.map((cat: any) => (
+                  <div
+                    key={cat.id}
+                    className="ns-card px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="font-semibold text-ink">
+                      {cat.name}
+                      {!cat.isSystemDefault && (
+                        <span className="ml-2 text-[10px] text-accent-major font-bold uppercase">
+                          Custom
+                        </span>
+                      )}
+                    </div>
+                    <div className="relative w-36 shrink-0">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-ink-subtle">
+                        ₹
+                      </span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        placeholder="0"
+                        value={manualAmounts[cat.id] ?? "0"}
+                        onChange={(e) =>
+                          setManualAmounts((prev) => ({
+                            ...prev,
+                            [cat.id]: e.target.value,
+                          }))
+                        }
+                        className="ns-input w-full pl-7 pr-3 py-1.5 text-sm font-bold tabular-nums text-right"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div
+                className="pt-3 flex items-center justify-end space-x-2"
+                style={{ borderTop: "1px solid var(--border-subtle)" }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setIsManualModalOpen(false)}
+                  className="ns-btn-secondary px-4 py-2 text-xs"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingManual}
+                  className="ns-btn-primary px-5 py-2 text-xs inline-flex items-center space-x-1.5 disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{savingManual ? "Saving..." : "Save All Allocations"}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Add Custom Category Modal */}
       {isAddCatOpen && (
@@ -401,6 +836,18 @@ export default function BudgetsPage() {
             <p className="text-xs text-ink-subtle mb-4">
               Add a new budget category to tailor your financial management.
             </p>
+
+            {catError && (
+              <div
+                className="mb-3 p-2.5 rounded-lg text-xs font-semibold"
+                style={{
+                  backgroundColor: "var(--status-danger-bg)",
+                  color: "var(--status-danger)",
+                }}
+              >
+                {catError}
+              </div>
+            )}
 
             <form onSubmit={handleAddCategory} className="space-y-4 text-xs">
               <div>
@@ -427,7 +874,8 @@ export default function BudgetsPage() {
                   </span>
                   <input
                     type="number"
-                    step="100"
+                    min="0"
+                    step="1"
                     placeholder="3000"
                     value={newCatAllocation}
                     onChange={(e) => setNewCatAllocation(e.target.value)}
@@ -444,8 +892,12 @@ export default function BudgetsPage() {
                 >
                   Cancel
                 </button>
-                <button type="submit" className="ns-btn-primary px-5 py-2 text-xs">
-                  Create &amp; Allocate
+                <button
+                  type="submit"
+                  disabled={savingCat}
+                  className="ns-btn-primary px-5 py-2 text-xs disabled:opacity-50"
+                >
+                  {savingCat ? "Creating..." : "Create & Allocate"}
                 </button>
               </div>
             </form>
@@ -453,16 +905,28 @@ export default function BudgetsPage() {
         </div>
       )}
 
-      {/* Edit Allocation Modal */}
+      {/* Edit Single Allocation Modal */}
       {editingAlloc && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1A2130]/75 backdrop-blur-sm">
           <div className="ns-shell w-full max-w-sm p-6 ns-animate-in">
             <h3 className="text-base font-bold text-ink mb-1">
-              Edit {editingAlloc.category?.name} Budget
+              Edit {editingAlloc.categoryName} Budget
             </h3>
             <p className="text-xs text-ink-subtle mb-4">
-              Update monthly allocated amount for this category.
+              Update the exact monthly allocated amount for this category.
             </p>
+
+            {singleError && (
+              <div
+                className="mb-3 p-2.5 rounded-lg text-xs font-semibold"
+                style={{
+                  backgroundColor: "var(--status-danger-bg)",
+                  color: "var(--status-danger)",
+                }}
+              >
+                {singleError}
+              </div>
+            )}
 
             <form onSubmit={handleUpdateAllocation} className="space-y-4">
               <div>
@@ -475,7 +939,8 @@ export default function BudgetsPage() {
                   </span>
                   <input
                     type="number"
-                    step="100"
+                    min="0"
+                    step="1"
                     required
                     value={newAllocAmount}
                     onChange={(e) => setNewAllocAmount(e.target.value)}
@@ -492,8 +957,12 @@ export default function BudgetsPage() {
                 >
                   Cancel
                 </button>
-                <button type="submit" className="ns-btn-primary px-5 py-2 text-xs">
-                  Save Allocation
+                <button
+                  type="submit"
+                  disabled={savingSingle}
+                  className="ns-btn-primary px-5 py-2 text-xs disabled:opacity-50"
+                >
+                  {savingSingle ? "Saving..." : "Save Allocation"}
                 </button>
               </div>
             </form>

@@ -211,12 +211,18 @@ export async function POST(request: NextRequest) {
         },
       });
 
+      let actualTotalAllocated = 0;
       for (const cat of categories) {
         const def = DEFAULT_CATEGORIES.find((d) => d.name === cat.name);
         let allocated = 0;
 
-        if (budgetPreference === "MANUAL" && mergedAllocations[cat.id] !== undefined) {
-          allocated = mergedAllocations[cat.id];
+        const manualVal =
+          mergedAllocations[cat.id] !== undefined
+            ? mergedAllocations[cat.id]
+            : mergedAllocations[cat.name];
+
+        if (budgetPreference === "MANUAL" && manualVal !== undefined) {
+          allocated = Math.max(0, Math.round(manualVal));
         } else if (def) {
           const pct =
             occupationType === "STUDENT"
@@ -224,6 +230,8 @@ export async function POST(request: NextRequest) {
               : def.suggestedPercentage.professional;
           allocated = Math.round((discretionaryBudget * pct) / 100);
         }
+
+        actualTotalAllocated += allocated;
 
         await tx.budgetAllocation.upsert({
           where: {
@@ -240,6 +248,11 @@ export async function POST(request: NextRequest) {
           },
         });
       }
+
+      await tx.budget.update({
+        where: { id: budget.id },
+        data: { totalAllocated: actualTotalAllocated },
+      });
 
       await tx.notification.create({
         data: {

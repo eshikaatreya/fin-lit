@@ -93,25 +93,28 @@ export async function POST(request: NextRequest) {
         },
       });
 
-      if (allocAmount > 0) {
-        const budget = await tx.budget.findUnique({
-          where: { userId_month: { userId: user.id, month: currentMonth } },
-        });
-        if (budget) {
-          await tx.budgetAllocation.create({
-            data: {
-              budgetId: budget.id,
-              categoryId: created.id,
-              allocatedAmount: allocAmount,
-              spentAmount: 0,
-            },
-          });
-          await tx.budget.update({
-            where: { id: budget.id },
-            data: { totalAllocated: { increment: allocAmount } },
-          });
-        }
-      }
+      // Always ensure a BudgetAllocation exists for the current month so the custom category appears on /budgets
+      const budget = await tx.budget.upsert({
+        where: { userId_month: { userId: user.id, month: currentMonth } },
+        create: {
+          userId: user.id,
+          month: currentMonth,
+          totalIncome: user.userProfile?.monthlyIncome || 50000,
+          totalAllocated: allocAmount,
+          savingsTarget: user.financialProfile?.monthlySavingsTarget || 10000,
+          status: "ACTIVE",
+        },
+        update: allocAmount > 0 ? { totalAllocated: { increment: allocAmount } } : {},
+      });
+
+      await tx.budgetAllocation.create({
+        data: {
+          budgetId: budget.id,
+          categoryId: created.id,
+          allocatedAmount: allocAmount,
+          spentAmount: 0,
+        },
+      });
 
       return created;
     });
