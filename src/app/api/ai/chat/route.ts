@@ -1,65 +1,108 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { getActiveUser } from "@/lib/auth-helper";
+import { getActiveUser, unauthorizedResponse } from "@/lib/auth-helper";
 import { getCurrentMonthString } from "@/lib/constants";
 import { calculateFinancialSummary } from "@/lib/financial-engine/calculator";
 import { generateAssistantResponse, AssistantContext } from "@/lib/ai/assistant";
+import {
+  assertSameOrigin,
+  checkRateLimit,
+  rateLimitExceededResponse,
+  safeServerError,
+} from "@/lib/security";
+import { aiChatSchema, validationErrorResponse } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
-  const user = await getActiveUser(request);
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    const user = await getActiveUser(request);
+    if (!user) return unauthorizedResponse();
+
+    const geminiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
+    // Check 12.2: Explicit opt-in default (false when unset)
+    const aiConsentGiven = user.financialProfile?.aiConsentGiven ?? false;
+
+    return NextResponse.json({
+      geminiConfigured,
+      aiConsentGiven,
+      activeEngine:
+        geminiConfigured && aiConsentGiven ? "gemini-2.5-flash" : "deterministic",
+    });
+  } catch (error) {
+    return safeServerError("GET /api/ai/chat", error);
   }
-
-  const geminiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
-  const aiConsentGiven = user.financialProfile?.aiConsentGiven ?? true;
-
-  return NextResponse.json({
-    geminiConfigured,
-    aiConsentGiven,
-    activeEngine:
-      geminiConfigured && aiConsentGiven ? "gemini-2.5-flash" : "deterministic",
-  });
 }
 
 export async function POST(request: NextRequest) {
   try {
+    const csrfError = assertSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const user = await getActiveUser(request);
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!user) return unauthorizedResponse();
+
+    // Per-user burst + daily AI quotas (Check 6.1, 8.1, 11.2)
+    const [burstLimit, dailyLimit] = await Promise.all([
+      checkRateLimit({
+        key: `ai:chat:burst:${user.id}`,
+        limit: 20,
+        windowMs: 15 * 60 * 1000,
+      }),
+      checkRateLimit({
+        key: `ai:chat:daily:${user.id}`,
+        limit: 100,
+        windowMs: 24 * 60 * 60 * 1000,
+      }),
+    ]);
+
+    if (!burstLimit.allowed) {
+      return rateLimitExceededResponse(burstLimit.retryAfterSeconds);
+    }
+    if (!dailyLimit.allowed) {
+      return NextResponse.json(
+        {
+          error:
+            "Daily Fin-Lit AI quota (100 prompts/day) reached. Your quota resets automatically within 24 hours.",
+        },
+        { status: 429, headers: { "Retry-After": String(dailyLimit.retryAfterSeconds) } }
+      );
     }
 
-    const body = await request.json();
-    const { message, chatHistory = [] } = body;
-
-    if (!message || typeof message !== "string") {
-      return NextResponse.json({ error: "Message is required." }, { status: 400 });
+    const rawBody = await request.json().catch(() => null);
+    const parsed = aiChatSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return validationErrorResponse(parsed.error);
     }
 
+    const { message, chatHistory } = parsed.data;
     const currentMonth = getCurrentMonthString();
 
-    // 1. Gather all financial context
     const [budget, transactions, subscriptions, savingsGoals] = await Promise.all([
       prisma.budget.findUnique({
         where: { userId_month: { userId: user.id, month: currentMonth } },
-        include: { allocations: { include: { category: true } } },
+        include: {
+          allocations: {
+            include: { category: { select: { id: true, name: true } } },
+          },
+        },
       }),
       prisma.transaction.findMany({
         where: {
           userId: user.id,
           date: { gte: new Date(`${currentMonth}-01T00:00:00.000Z`) },
         },
-        include: { category: true },
+        include: { category: { select: { name: true } } },
         orderBy: { date: "desc" },
+        take: 1000,
       }),
-      prisma.subscription.findMany({ where: { userId: user.id } }),
-      prisma.savingsGoal.findMany({ where: { userId: user.id } }),
+      prisma.subscription.findMany({ where: { userId: user.id }, take: 100 }),
+      prisma.savingsGoal.findMany({ where: { userId: user.id }, take: 50 }),
     ]);
 
     const income = budget?.totalIncome || user.userProfile?.monthlyIncome || 50000;
-    const savingsTarget = budget?.savingsTarget || user.financialProfile?.monthlySavingsTarget || 10000;
+    const savingsTarget =
+      budget?.savingsTarget || user.financialProfile?.monthlySavingsTarget || 10000;
 
     const summary = calculateFinancialSummary({
       totalMonthlyIncome: income,
@@ -85,7 +128,8 @@ export async function POST(request: NextRequest) {
       userName: user.fullName,
       occupationType: user.userProfile?.occupationType || "WORKING_PROFESSIONAL",
       currency: user.currency,
-      aiConsentGiven: user.financialProfile?.aiConsentGiven ?? true,
+      // Check 12.2: Strict opt-in default (false when unset)
+      aiConsentGiven: user.financialProfile?.aiConsentGiven ?? false,
       summary,
       recentTransactions: transactions.slice(0, 15).map((t) => ({
         amount: t.amount,
@@ -112,8 +156,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       message: reply,
     });
-  } catch (error: any) {
-    console.error("AI Chat error:", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return safeServerError("POST /api/ai/chat", error);
   }
 }

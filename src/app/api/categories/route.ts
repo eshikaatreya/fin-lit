@@ -1,146 +1,218 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { getActiveUser } from "@/lib/auth-helper";
+import { getActiveUser, unauthorizedResponse } from "@/lib/auth-helper";
 import { getCurrentMonthString } from "@/lib/constants";
+import {
+  assertSameOrigin,
+  checkRateLimit,
+  getTrustedClientIp,
+  rateLimitExceededResponse,
+  safeServerError,
+  writeAuditLog,
+} from "@/lib/security";
+import {
+  categoryCreateSchema,
+  validationErrorResponse,
+} from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   try {
     const user = await getActiveUser(request);
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    if (!user) return unauthorizedResponse();
+
     const categories = await prisma.transactionCategory.findMany({
       where: {
-        OR: [
-          { isSystemDefault: true },
-          { userId: user.id },
-        ],
+        OR: [{ isSystemDefault: true }, { userId: user.id }],
+      },
+      select: {
+        id: true,
+        name: true,
+        icon: true,
+        color: true,
+        type: true,
+        isSystemDefault: true,
       },
       orderBy: { name: "asc" },
+      take: 100,
     });
 
     return NextResponse.json({ categories });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return safeServerError("GET /api/categories", error);
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
+    const csrfError = assertSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const user = await getActiveUser(request);
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    if (!user) return unauthorizedResponse();
 
-    const body = await request.json();
-    const { name, icon = "MoreHorizontal", color = "#64748B", initialAllocation = 0 } = body;
-
-    if (!name || name.trim().length === 0) {
-      return NextResponse.json({ error: "Category name is required." }, { status: 400 });
-    }
-
-    // Create Category
-    const category = await prisma.transactionCategory.create({
-      data: {
-        userId: user.id,
-        name: name.trim(),
-        icon,
-        color,
-        type: "EXPENSE",
-        isSystemDefault: false,
-      },
+    const ip = getTrustedClientIp(request);
+    const limit = await checkRateLimit({
+      key: `categories:post:${user.id}`,
+      limit: 30,
+      windowMs: 15 * 60 * 1000,
     });
+    if (!limit.allowed) {
+      return rateLimitExceededResponse(limit.retryAfterSeconds);
+    }
 
-    // Add allocation to active budget if requested
+    const rawBody = await request.json().catch(() => null);
+    const parsed = categoryCreateSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return validationErrorResponse(parsed.error);
+    }
+
+    const { name, icon, color, type, allocatedAmount, initialAllocation } =
+      parsed.data;
+    const allocAmount = initialAllocation ?? allocatedAmount ?? 0;
     const currentMonth = getCurrentMonthString();
-    const budget = await prisma.budget.findUnique({
-      where: { userId_month: { userId: user.id, month: currentMonth } },
-    });
 
-    if (budget && parseFloat(initialAllocation) > 0) {
-      await prisma.budgetAllocation.create({
+    const category = await prisma.$transaction(async (tx) => {
+      const created = await tx.transactionCategory.create({
         data: {
-          budgetId: budget.id,
-          categoryId: category.id,
-          allocatedAmount: parseFloat(initialAllocation),
-          spentAmount: 0,
+          userId: user.id,
+          name,
+          icon,
+          color,
+          type,
+          isSystemDefault: false,
+        },
+        select: {
+          id: true,
+          name: true,
+          icon: true,
+          color: true,
+          type: true,
+          isSystemDefault: true,
         },
       });
 
-      await prisma.budget.update({
-        where: { id: budget.id },
-        data: { totalAllocated: budget.totalAllocated + parseFloat(initialAllocation) },
-      });
-    }
+      if (allocAmount > 0) {
+        const budget = await tx.budget.findUnique({
+          where: { userId_month: { userId: user.id, month: currentMonth } },
+        });
+        if (budget) {
+          await tx.budgetAllocation.create({
+            data: {
+              budgetId: budget.id,
+              categoryId: created.id,
+              allocatedAmount: allocAmount,
+              spentAmount: 0,
+            },
+          });
+          await tx.budget.update({
+            where: { id: budget.id },
+            data: { totalAllocated: { increment: allocAmount } },
+          });
+        }
+      }
+
+      return created;
+    });
+
+    await writeAuditLog({
+      userId: user.id,
+      action: "CREATE_CATEGORY",
+      entityType: "TransactionCategory",
+      entityId: category.id,
+      ipAddress: ip,
+    });
 
     return NextResponse.json({ success: true, category });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return safeServerError("POST /api/categories", error);
   }
 }
 
 export async function DELETE(request: NextRequest) {
   try {
-    const user = await getActiveUser(request);
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const csrfError = assertSameOrigin(request);
+    if (csrfError) return csrfError;
 
+    const user = await getActiveUser(request);
+    if (!user) return unauthorizedResponse();
+
+    const ip = getTrustedClientIp(request);
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
-    if (!id) {
-      return NextResponse.json({ error: "Category ID is required." }, { status: 400 });
+    if (!id || !/^[0-9a-f-]{36}$/i.test(id)) {
+      return NextResponse.json(
+        { error: "Valid category ID is required." },
+        { status: 400 }
+      );
     }
 
-    const category = await prisma.transactionCategory.findFirst({
-      where: { id, userId: user.id, isSystemDefault: false },
+    const currentMonth = getCurrentMonthString();
+
+    const deleted = await prisma.$transaction(async (tx) => {
+      const category = await tx.transactionCategory.findFirst({
+        where: { id, userId: user.id, isSystemDefault: false },
+      });
+
+      if (!category) return null;
+
+      const fallback =
+        (await tx.transactionCategory.findFirst({
+          where: { isSystemDefault: true, name: "Miscellaneous" },
+        })) ||
+        (await tx.transactionCategory.findFirst({
+          where: { isSystemDefault: true },
+        }));
+
+      if (fallback) {
+        await tx.transaction.updateMany({
+          where: { userId: user.id, categoryId: category.id },
+          data: { categoryId: fallback.id },
+        });
+      }
+
+      const budget = await tx.budget.findUnique({
+        where: { userId_month: { userId: user.id, month: currentMonth } },
+        include: { allocations: { where: { categoryId: category.id } } },
+      });
+
+      if (budget && budget.allocations[0]) {
+        await tx.budget.update({
+          where: { id: budget.id },
+          data: {
+            totalAllocated: Math.max(
+              0,
+              budget.totalAllocated - budget.allocations[0].allocatedAmount
+            ),
+          },
+        });
+      }
+
+      await tx.transactionCategory.delete({ where: { id: category.id } });
+      return category;
     });
 
-    if (!category) {
+    if (!deleted) {
       return NextResponse.json(
-        { error: "Custom category not found (system default categories cannot be deleted)." },
+        {
+          error:
+            "Custom category not found (system default categories cannot be deleted).",
+        },
         { status: 404 }
       );
     }
 
-    // Reassign any transactions under this custom category to Miscellaneous before deleting
-    const fallback = await prisma.transactionCategory.findFirst({
-      where: { isSystemDefault: true, name: "Miscellaneous" },
-    }) || await prisma.transactionCategory.findFirst({
-      where: { isSystemDefault: true },
+    await writeAuditLog({
+      userId: user.id,
+      action: "DELETE_CATEGORY",
+      entityType: "TransactionCategory",
+      entityId: deleted.id,
+      ipAddress: ip,
     });
 
-    if (fallback) {
-      await prisma.transaction.updateMany({
-        where: { userId: user.id, categoryId: category.id },
-        data: { categoryId: fallback.id },
-      });
-    }
-
-    // Subtract allocation from active budget totalAllocated before cascading allocation deletion
-    const currentMonth = getCurrentMonthString();
-    const budget = await prisma.budget.findUnique({
-      where: { userId_month: { userId: user.id, month: currentMonth } },
-      include: { allocations: { where: { categoryId: category.id } } },
-    });
-
-    if (budget && budget.allocations[0]) {
-      await prisma.budget.update({
-        where: { id: budget.id },
-        data: {
-          totalAllocated: Math.max(
-            0,
-            budget.totalAllocated - budget.allocations[0].allocatedAmount
-          ),
-        },
-      });
-    }
-
-    await prisma.transactionCategory.delete({ where: { id: category.id } });
     return NextResponse.json({ success: true });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return safeServerError("DELETE /api/categories", error);
   }
 }

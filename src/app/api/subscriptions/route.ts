@@ -1,20 +1,37 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { getActiveUser } from "@/lib/auth-helper";
+import { getActiveUser, unauthorizedResponse } from "@/lib/auth-helper";
+import {
+  assertSameOrigin,
+  checkRateLimit,
+  getTrustedClientIp,
+  rateLimitExceededResponse,
+  resolveOwnedCategory,
+  safeServerError,
+  writeAuditLog,
+} from "@/lib/security";
+import {
+  subscriptionCreateSchema,
+  subscriptionUpdateSchema,
+  validationErrorResponse,
+} from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   try {
     const user = await getActiveUser(request);
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    if (!user) return unauthorizedResponse();
 
     const subscriptions = await prisma.subscription.findMany({
       where: { userId: user.id },
-      include: { category: true },
+      include: {
+        category: {
+          select: { id: true, name: true, icon: true, color: true },
+        },
+      },
       orderBy: { nextBillingDate: "asc" },
+      take: 200,
     });
 
     const totalMonthly = subscriptions
@@ -30,88 +47,126 @@ export async function GET(request: NextRequest) {
       totalMonthly: Math.round(totalMonthly),
       activeCount: subscriptions.filter((s) => s.status === "ACTIVE").length,
     });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return safeServerError("GET /api/subscriptions", error);
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
+    const csrfError = assertSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const user = await getActiveUser(request);
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!user) return unauthorizedResponse();
+
+    const ip = getTrustedClientIp(request);
+    const limit = await checkRateLimit({
+      key: `subs:post:${user.id}`,
+      limit: 60,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (!limit.allowed) {
+      return rateLimitExceededResponse(limit.retryAfterSeconds);
     }
 
-    const body = await request.json();
+    const rawBody = await request.json().catch(() => null);
+    const parsed = subscriptionCreateSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return validationErrorResponse(parsed.error);
+    }
+
     const {
       name,
       amount,
-      billingCycle = "MONTHLY",
-      nextBillingDate = new Date().toISOString(),
-      paymentMethod = "UPI",
+      billingCycle,
+      nextBillingDate,
+      paymentMethod,
       categoryId,
-      notes = "",
-    } = body;
+      notes,
+    } = parsed.data;
 
-    const parsedAmount = parseFloat(amount);
-    if (!name || isNaN(parsedAmount) || parsedAmount <= 0) {
-      return NextResponse.json({ error: "Valid name and amount are required." }, { status: 400 });
+    // IDOR Fix (Check 3.1): Validate category ownership before linking
+    let validCategoryId: string | null = null;
+    if (categoryId) {
+      const owned = await resolveOwnedCategory(categoryId, user.id);
+      if (!owned) {
+        return NextResponse.json(
+          { error: "Selected category not found." },
+          { status: 400 }
+        );
+      }
+      validCategoryId = owned.id;
     }
 
     const created = await prisma.subscription.create({
       data: {
         userId: user.id,
-        name: name.trim(),
-        amount: parsedAmount,
+        name,
+        amount,
         billingCycle,
-        nextBillingDate: new Date(nextBillingDate),
+        nextBillingDate: nextBillingDate ? new Date(nextBillingDate) : new Date(),
         paymentMethod,
-        categoryId: categoryId || null,
+        categoryId: validCategoryId,
         status: "ACTIVE",
-        notes,
+        notes: notes || "",
       },
-      include: { category: true },
+      include: {
+        category: { select: { id: true, name: true, icon: true, color: true } },
+      },
+    });
+
+    await writeAuditLog({
+      userId: user.id,
+      action: "CREATE_SUBSCRIPTION",
+      entityType: "Subscription",
+      entityId: created.id,
+      details: { amount },
+      ipAddress: ip,
     });
 
     return NextResponse.json({ success: true, subscription: created });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return safeServerError("POST /api/subscriptions", error);
   }
 }
 
 export async function PUT(request: NextRequest) {
   try {
+    const csrfError = assertSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const user = await getActiveUser(request);
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!user) return unauthorizedResponse();
+
+    const ip = getTrustedClientIp(request);
+    const rawBody = await request.json().catch(() => null);
+    const parsed = subscriptionUpdateSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return validationErrorResponse(parsed.error);
     }
 
-    const body = await request.json();
-    const { id, name, amount, billingCycle, nextBillingDate, paymentMethod, status, notes } = body;
-
-    if (!id) {
-      return NextResponse.json({ error: "Subscription ID required." }, { status: 400 });
-    }
+    const { id, name, amount, billingCycle, nextBillingDate, paymentMethod, status, notes } =
+      parsed.data;
 
     const existing = await prisma.subscription.findFirst({
       where: { id, userId: user.id },
     });
 
     if (!existing) {
-      return NextResponse.json({ error: "Subscription not found." }, { status: 404 });
+      return NextResponse.json(
+        { error: "Subscription not found." },
+        { status: 404 }
+      );
     }
 
-    const data: Record<string, any> = {};
-    if (name !== undefined && name.trim()) data.name = name.trim();
+    const data: Record<string, unknown> = {};
+    if (name !== undefined) data.name = name;
     if (amount !== undefined) {
-      const parsed = parseFloat(amount);
-      if (isNaN(parsed) || parsed <= 0) {
-        return NextResponse.json({ error: "Invalid subscription amount." }, { status: 400 });
-      }
-      if (parsed !== existing.amount) {
+      if (amount !== existing.amount) {
         data.lastPriceChange = existing.amount;
       }
-      data.amount = parsed;
+      data.amount = amount;
     }
     if (billingCycle !== undefined) data.billingCycle = billingCycle;
     if (nextBillingDate !== undefined) data.nextBillingDate = new Date(nextBillingDate);
@@ -122,39 +177,64 @@ export async function PUT(request: NextRequest) {
     const updated = await prisma.subscription.update({
       where: { id: existing.id },
       data,
-      include: { category: true },
+      include: {
+        category: { select: { id: true, name: true, icon: true, color: true } },
+      },
+    });
+
+    await writeAuditLog({
+      userId: user.id,
+      action: "UPDATE_SUBSCRIPTION",
+      entityType: "Subscription",
+      entityId: updated.id,
+      ipAddress: ip,
     });
 
     return NextResponse.json({ success: true, subscription: updated });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return safeServerError("PUT /api/subscriptions", error);
   }
 }
 
 export async function DELETE(request: NextRequest) {
   try {
-    const user = await getActiveUser(request);
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const csrfError = assertSameOrigin(request);
+    if (csrfError) return csrfError;
 
+    const user = await getActiveUser(request);
+    if (!user) return unauthorizedResponse();
+
+    const ip = getTrustedClientIp(request);
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
-    if (!id) {
-      return NextResponse.json({ error: "Subscription ID required." }, { status: 400 });
+    if (!id || !/^[0-9a-f-]{36}$/i.test(id)) {
+      return NextResponse.json(
+        { error: "Valid subscription ID required." },
+        { status: 400 }
+      );
     }
 
-    const existing = await prisma.subscription.findFirst({
+    const result = await prisma.subscription.deleteMany({
       where: { id, userId: user.id },
     });
 
-    if (!existing) {
-      return NextResponse.json({ error: "Subscription not found." }, { status: 404 });
+    if (result.count === 0) {
+      return NextResponse.json(
+        { error: "Subscription not found." },
+        { status: 404 }
+      );
     }
 
-    await prisma.subscription.delete({ where: { id: existing.id } });
+    await writeAuditLog({
+      userId: user.id,
+      action: "DELETE_SUBSCRIPTION",
+      entityType: "Subscription",
+      entityId: id,
+      ipAddress: ip,
+    });
+
     return NextResponse.json({ success: true });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return safeServerError("DELETE /api/subscriptions", error);
   }
 }

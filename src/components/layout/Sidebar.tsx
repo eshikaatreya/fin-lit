@@ -17,7 +17,7 @@ import {
 import { useOpeningAnimation } from "@/lib/use-opening-animation";
 import { useMotionShell } from "@/components/providers/MotionShellProvider";
 
-const NAV_ITEMS = [
+const BASE_NAV_ITEMS = [
   { name: "Dashboard", href: "/", icon: LayoutDashboard },
   { name: "My Transactions", href: "/transactions", icon: Receipt },
   { name: "Budgets", href: "/budgets", icon: PieChart },
@@ -26,10 +26,17 @@ const NAV_ITEMS = [
   { name: "Savings Goals", href: "/savings-goals", icon: Target },
   { name: "Profile & Settings", href: "/settings", icon: UserCheck },
   { name: "Onboarding Wizard", href: "/onboarding", icon: Sparkles },
-  { name: "Security Lab", href: "/security-lab", icon: ShieldCheck },
 ];
 
-export default function Sidebar() {
+const SHOW_SECURITY_LAB =
+  process.env.NODE_ENV !== "production" ||
+  process.env.NEXT_PUBLIC_SHOW_SECURITY_LAB === "true";
+
+const NAV_ITEMS = SHOW_SECURITY_LAB
+  ? [...BASE_NAV_ITEMS, { name: "Security Lab", href: "/security-lab", icon: ShieldCheck }]
+  : BASE_NAV_ITEMS;
+
+export default function Sidebar({ authenticated = true }: { authenticated?: boolean }) {
   const pathname = usePathname();
   const { navigateWithCurtain } = useMotionShell();
   const playOpening = useOpeningAnimation(
@@ -47,6 +54,7 @@ export default function Sidebar() {
   };
 
   if (
+    !authenticated ||
     pathname === "/login" ||
     pathname === "/signup" ||
     pathname === "/forgot-password" ||

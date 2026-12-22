@@ -1,20 +1,37 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { getActiveUser } from "@/lib/auth-helper";
+import { getActiveUser, unauthorizedResponse } from "@/lib/auth-helper";
 import { getCurrentMonthString } from "@/lib/constants";
 import { calculateFinancialSummary } from "@/lib/financial-engine/calculator";
+import {
+  assertSameOrigin,
+  checkRateLimit,
+  getTrustedClientIp,
+  rateLimitExceededResponse,
+  resolveOwnedCategory,
+  safeServerError,
+  writeAuditLog,
+} from "@/lib/security";
+import {
+  budgetUpsertSchema,
+  monthRegexSchema,
+  validationErrorResponse,
+} from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   try {
     const user = await getActiveUser(request);
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    if (!user) return unauthorizedResponse();
 
     const { searchParams } = new URL(request.url);
-    const month = searchParams.get("month") || getCurrentMonthString();
+    const rawMonth = searchParams.get("month") || getCurrentMonthString();
+    const parsedMonth = monthRegexSchema.safeParse(rawMonth);
+    if (!parsedMonth.success) {
+      return validationErrorResponse(parsedMonth.error);
+    }
+    const month = parsedMonth.data;
 
     const budget = await prisma.budget.findUnique({
       where: {
@@ -26,15 +43,22 @@ export async function GET(request: NextRequest) {
       include: {
         allocations: {
           include: {
-            category: true,
+            category: {
+              select: { id: true, name: true, icon: true, color: true, type: true, isSystemDefault: true },
+            },
           },
         },
         transfers: {
           include: {
-            fromAllocation: { include: { category: true } },
-            toAllocation: { include: { category: true } },
+            fromAllocation: {
+              include: { category: { select: { id: true, name: true } } },
+            },
+            toAllocation: {
+              include: { category: { select: { id: true, name: true } } },
+            },
           },
           orderBy: { transferredAt: "desc" },
+          take: 50,
         },
       },
     });
@@ -43,17 +67,19 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ budget: null, summary: null });
     }
 
-    // Fetch transactions for this month to calculate accurate metrics
     const startOfMonth = new Date(`${month}-01T00:00:00.000Z`);
-    const nextMonthYear = parseInt(month.split("-")[0]);
-    const nextMonthNum = parseInt(month.split("-")[1]);
-    const endOfMonth = new Date(Date.UTC(nextMonthYear, nextMonthNum, 0, 23, 59, 59, 999));
+    const nextMonthYear = parseInt(month.split("-")[0], 10);
+    const nextMonthNum = parseInt(month.split("-")[1], 10);
+    const endOfMonth = new Date(
+      Date.UTC(nextMonthYear, nextMonthNum, 0, 23, 59, 59, 999)
+    );
 
     const transactions = await prisma.transaction.findMany({
       where: {
         userId: user.id,
         date: { gte: startOfMonth, lte: endOfMonth },
       },
+      take: 2000,
     });
 
     const summary = calculateFinancialSummary({
@@ -77,85 +103,120 @@ export async function GET(request: NextRequest) {
     });
 
     return NextResponse.json({ budget, summary });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return safeServerError("GET /api/budgets", error);
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
+    const csrfError = assertSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const user = await getActiveUser(request);
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    if (!user) return unauthorizedResponse();
 
-    const body = await request.json();
-    const { month = getCurrentMonthString(), allocations, totalIncome, savingsTarget } = body;
-
-    let budget = await prisma.budget.findUnique({
-      where: {
-        userId_month: {
-          userId: user.id,
-          month,
-        },
-      },
+    const ip = getTrustedClientIp(request);
+    const limit = await checkRateLimit({
+      key: `budgets:post:${user.id}`,
+      limit: 60,
+      windowMs: 15 * 60 * 1000,
     });
-
-    if (!budget) {
-      budget = await prisma.budget.create({
-        data: {
-          userId: user.id,
-          month,
-          totalIncome: totalIncome || 50000,
-          totalAllocated: 0,
-          savingsTarget: savingsTarget || 10000,
-        },
-      });
-    } else if (totalIncome !== undefined || savingsTarget !== undefined) {
-      budget = await prisma.budget.update({
-        where: { id: budget.id },
-        data: {
-          totalIncome: totalIncome !== undefined ? totalIncome : budget.totalIncome,
-          savingsTarget: savingsTarget !== undefined ? savingsTarget : budget.savingsTarget,
-        },
-      });
+    if (!limit.allowed) {
+      return rateLimitExceededResponse(limit.retryAfterSeconds);
     }
 
-    // Update allocations
-    if (Array.isArray(allocations)) {
-      let totalAllocatedSum = 0;
-      for (const item of allocations) {
-        const amt = parseFloat(item.allocatedAmount);
-        totalAllocatedSum += amt;
+    const rawBody = await request.json().catch(() => null);
+    const parsed = budgetUpsertSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return validationErrorResponse(parsed.error);
+    }
 
-        await prisma.budgetAllocation.upsert({
-          where: {
-            budgetId_categoryId: {
+    const {
+      month = getCurrentMonthString(),
+      allocations,
+      totalIncome,
+      savingsTarget,
+    } = parsed.data;
+
+    // Verify every supplied categoryId belongs to user or system defaults (IDOR Fix — Check 3.1)
+    if (allocations && allocations.length > 0) {
+      for (const item of allocations) {
+        const owned = await resolveOwnedCategory(item.categoryId, user.id);
+        if (!owned) {
+          return NextResponse.json(
+            { error: "One or more selected categories do not exist." },
+            { status: 400 }
+          );
+        }
+      }
+    }
+
+    const budgetId = await prisma.$transaction(async (tx) => {
+      const budget = await tx.budget.upsert({
+        where: {
+          userId_month: {
+            userId: user.id,
+            month,
+          },
+        },
+        create: {
+          userId: user.id,
+          month,
+          totalIncome: totalIncome ?? 50000,
+          totalAllocated: 0,
+          savingsTarget: savingsTarget ?? 10000,
+        },
+        update: {
+          ...(totalIncome !== undefined ? { totalIncome } : {}),
+          ...(savingsTarget !== undefined ? { savingsTarget } : {}),
+        },
+      });
+
+      if (allocations && allocations.length > 0) {
+        let totalAllocatedSum = 0;
+        for (const item of allocations) {
+          totalAllocatedSum += item.allocatedAmount;
+          await tx.budgetAllocation.upsert({
+            where: {
+              budgetId_categoryId: {
+                budgetId: budget.id,
+                categoryId: item.categoryId,
+              },
+            },
+            update: {
+              allocatedAmount: item.allocatedAmount,
+              alertThreshold: item.alertThreshold ?? 80,
+            },
+            create: {
               budgetId: budget.id,
               categoryId: item.categoryId,
+              allocatedAmount: item.allocatedAmount,
+              alertThreshold: item.alertThreshold ?? 80,
             },
-          },
-          update: {
-            allocatedAmount: amt,
-            alertThreshold: item.alertThreshold || 80,
-          },
-          create: {
-            budgetId: budget.id,
-            categoryId: item.categoryId,
-            allocatedAmount: amt,
-            alertThreshold: item.alertThreshold || 80,
-          },
+          });
+        }
+
+        await tx.budget.update({
+          where: { id: budget.id },
+          data: { totalAllocated: totalAllocatedSum },
         });
       }
 
-      await prisma.budget.update({
-        where: { id: budget.id },
-        data: { totalAllocated: totalAllocatedSum },
-      });
-    }
+      return budget.id;
+    });
 
-    return NextResponse.json({ success: true, budgetId: budget.id });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    await writeAuditLog({
+      userId: user.id,
+      action: "UPDATE_BUDGET",
+      entityType: "Budget",
+      entityId: budgetId,
+      details: { month },
+      ipAddress: ip,
+    });
+
+    return NextResponse.json({ success: true, budgetId });
+  } catch (error) {
+    return safeServerError("POST /api/budgets", error);
   }
 }

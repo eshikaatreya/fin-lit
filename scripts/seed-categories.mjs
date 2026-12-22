@@ -2,18 +2,19 @@ import { PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();
 
+// Synchronized identically with src/lib/constants.ts DEFAULT_CATEGORIES
 const SYSTEM_CATEGORIES = [
-  { name: "Food & Dining", icon: "Utensils", color: "#F59E0B", type: "EXPENSE" },
+  { name: "Food & Dining", icon: "Utensils", color: "#F97316", type: "EXPENSE" },
   { name: "Groceries", icon: "ShoppingCart", color: "#10B981", type: "EXPENSE" },
   { name: "Transportation", icon: "Car", color: "#3B82F6", type: "EXPENSE" },
   { name: "Shopping & Clothing", icon: "ShoppingBag", color: "#EC4899", type: "EXPENSE" },
   { name: "Entertainment", icon: "Film", color: "#8B5CF6", type: "EXPENSE" },
   { name: "Education", icon: "GraduationCap", color: "#06B6D4", type: "EXPENSE" },
   { name: "Health & Fitness", icon: "HeartPulse", color: "#EF4444", type: "EXPENSE" },
-  { name: "Personal Care", icon: "Sparkles", color: "#F472B6", type: "EXPENSE" },
-  { name: "Bills & Utilities", icon: "Zap", color: "#EAB308", type: "EXPENSE" },
-  { name: "Subscriptions", icon: "Repeat", color: "#6366F1", type: "EXPENSE" },
-  { name: "Travel", icon: "Plane", color: "#14B8A6", type: "EXPENSE" },
+  { name: "Personal Care", icon: "Sparkles", color: "#F59E0B", type: "EXPENSE" },
+  { name: "Bills & Utilities", icon: "Zap", color: "#6366F1", type: "EXPENSE" },
+  { name: "Subscriptions", icon: "CalendarCheck", color: "#14B8A6", type: "EXPENSE" },
+  { name: "Travel", icon: "Plane", color: "#0EA5E9", type: "EXPENSE" },
   { name: "Miscellaneous", icon: "MoreHorizontal", color: "#64748B", type: "EXPENSE" },
 ];
 

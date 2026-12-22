@@ -2,79 +2,109 @@ import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import prisma from "@/lib/prisma";
 import { hashAuthToken } from "@/lib/email";
+import {
+  assertSameOrigin,
+  checkRateLimit,
+  getTrustedClientIp,
+  rateLimitExceededResponse,
+  safeServerError,
+  writeAuditLog,
+} from "@/lib/security";
+import { resetPasswordSchema, validationErrorResponse } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-    const rawToken = typeof body.token === "string" ? body.token.trim() : "";
-    const newPassword =
-      typeof body.newPassword === "string" ? body.newPassword : "";
+    const csrfError = assertSameOrigin(request);
+    if (csrfError) return csrfError;
 
-    if (!rawToken) {
-      return NextResponse.json(
-        { error: "Reset token is missing." },
-        { status: 400 }
-      );
+    const ip = getTrustedClientIp(request);
+    const ipLimit = await checkRateLimit({
+      key: `auth:reset:ip:${ip}`,
+      limit: 10,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (!ipLimit.allowed) {
+      return rateLimitExceededResponse(ipLimit.retryAfterSeconds);
     }
 
-    if (newPassword.length < 8) {
-      return NextResponse.json(
-        { error: "New password must be at least 8 characters long." },
-        { status: 400 }
-      );
+    const rawBody = await request.json().catch(() => null);
+    const parsed = resetPasswordSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return validationErrorResponse(parsed.error);
     }
+
+    const rawToken = parsed.data.token;
+    const newPassword = parsed.data.newPassword || parsed.data.password!;
 
     const tokenHash = hashAuthToken(rawToken);
-    const record = await prisma.authToken.findUnique({
-      where: { tokenHash },
-    });
-
-    if (!record || record.type !== "PASSWORD_RESET" || record.usedAt) {
-      return NextResponse.json(
-        { error: "This password reset link is invalid or has already been used." },
-        { status: 400 }
-      );
-    }
-
-    if (record.expiresAt < new Date()) {
-      return NextResponse.json(
-        { error: "This password reset link has expired. Please request a new one." },
-        { status: 400 }
-      );
-    }
-
+    const now = new Date();
     const passwordHash = await bcrypt.hash(newPassword, 12);
 
-    await prisma.$transaction([
-      prisma.user.update({
-        where: { id: record.userId },
-        data: { passwordHash, emailVerified: true },
-      }),
-      prisma.authToken.update({
-        where: { id: record.id },
-        data: { usedAt: new Date() },
-      }),
-      prisma.auditLog.create({
-        data: {
-          userId: record.userId,
-          action: "PASSWORD_RESET_COMPLETED",
-          entityType: "User",
-          entityId: record.userId,
+    // Atomic single-use token consumption + sessionVersion revocation (Check 2.3, 2.5, 5.6)
+    const consumedUserId = await prisma.$transaction(async (tx) => {
+      const record = await tx.authToken.findUnique({
+        where: { tokenHash },
+      });
+
+      if (!record || record.type !== "PASSWORD_RESET") {
+        return null;
+      }
+
+      const claimed = await tx.authToken.updateMany({
+        where: {
+          id: record.id,
+          usedAt: null,
+          expiresAt: { gt: now },
         },
-      }),
-    ]);
+        data: { usedAt: now },
+      });
+
+      if (claimed.count !== 1) {
+        return null;
+      }
+
+      await tx.user.update({
+        where: { id: record.userId },
+        data: {
+          passwordHash,
+          emailVerified: true,
+          sessionVersion: { increment: 1 },
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+        },
+      });
+
+      return record.userId;
+    });
+
+    if (!consumedUserId) {
+      await writeAuditLog({
+        action: "PASSWORD_RESET_INVALID_TOKEN",
+        entityType: "Auth",
+        ipAddress: ip,
+      });
+      return NextResponse.json(
+        { error: "This password reset link is invalid, expired, or has already been used." },
+        { status: 400 }
+      );
+    }
+
+    await writeAuditLog({
+      userId: consumedUserId,
+      action: "PASSWORD_RESET_COMPLETED",
+      entityType: "User",
+      entityId: consumedUserId,
+      details: { sessionsRevoked: true },
+      ipAddress: ip,
+    });
 
     return NextResponse.json({
       success: true,
-      message: "Password reset successful. You can now sign in with your new password.",
+      message: "Password reset successful. All previous sessions have been signed out. You can now sign in with your new password.",
     });
-  } catch (error: any) {
-    console.error("Reset password error:", error);
-    return NextResponse.json(
-      { error: "Unable to reset password right now." },
-      { status: 500 }
-    );
+  } catch (error) {
+    return safeServerError("POST /api/auth/reset-password", error);
   }
 }

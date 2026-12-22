@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import Link from "next/link";
 import {
   User,
   Download,
@@ -12,6 +13,9 @@ import {
   KeyRound,
   Trash2,
   AlertTriangle,
+  ShieldCheck,
+  Copy,
+  LogOut,
 } from "lucide-react";
 
 export default function SettingsPage() {
@@ -27,18 +31,39 @@ export default function SettingsPage() {
   const [monthlyIncome, setMonthlyIncome] = useState("");
   const [monthlySavingsTarget, setMonthlySavingsTarget] = useState("");
   const [riskTolerance, setRiskTolerance] = useState("MODERATE");
-  const [aiConsentGiven, setAiConsentGiven] = useState(true);
+  // Strict opt-in default (Audit Check 12.2)
+  const [aiConsentGiven, setAiConsentGiven] = useState(false);
+
+  // Two-Factor Authentication (TOTP) state (Audit Check R2.4)
+  const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
+  const [tfaSetupPassword, setTfaSetupPassword] = useState("");
+  const [tfaSetupData, setTfaSetupData] = useState<{
+    secret: string;
+    otpauthUri: string;
+  } | null>(null);
+  const [tfaVerifyCode, setTfaVerifyCode] = useState("");
+  const [tfaBackupCodes, setTfaBackupCodes] = useState<string[] | null>(null);
+  const [tfaDisablePassword, setTfaDisablePassword] = useState("");
+  const [tfaDisableCode, setTfaDisableCode] = useState("");
+  const [tfaStatus, setTfaStatus] = useState<{ type: "ok" | "err"; msg: string } | null>(null);
+  const [tfaBusy, setTfaBusy] = useState(false);
 
   // Change Password state
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [pwTwoFactorCode, setPwTwoFactorCode] = useState("");
   const [pwStatus, setPwStatus] = useState<{ type: "ok" | "err"; msg: string } | null>(null);
   const [pwSaving, setPwSaving] = useState(false);
+
+  // Sign out all devices state
+  const [signingOutAll, setSigningOutAll] = useState(false);
 
   // Delete Account modal state
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState("");
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deleteTwoFactorCode, setDeleteTwoFactorCode] = useState("");
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -72,7 +97,8 @@ export default function SettingsPage() {
               : ""
           );
           setRiskTolerance(u.financialProfile?.riskTolerance || "MODERATE");
-          setAiConsentGiven(u.financialProfile?.aiConsentGiven ?? true);
+          setAiConsentGiven(u.financialProfile?.aiConsentGiven ?? false);
+          setTwoFactorEnabled(Boolean(u.twoFactorEnabled));
         }
       }
     } catch (e) {
@@ -94,10 +120,12 @@ export default function SettingsPage() {
         body: JSON.stringify({
           fullName,
           mobileNumber,
-          age,
+          age: age ? Number(age) : null,
           financialExperience,
-          monthlyIncome,
-          monthlySavingsTarget,
+          monthlyIncome: monthlyIncome ? Number(monthlyIncome) : undefined,
+          monthlySavingsTarget: monthlySavingsTarget
+            ? Number(monthlySavingsTarget)
+            : undefined,
           riskTolerance,
           aiConsentGiven,
         }),
@@ -114,11 +142,110 @@ export default function SettingsPage() {
     }
   };
 
+  const handleStart2FASetup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTfaStatus(null);
+    setTfaBusy(true);
+    try {
+      const res = await fetch("/api/auth/2fa/setup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: tfaSetupPassword }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setTfaSetupData({ secret: data.secret, otpauthUri: data.otpauthUri });
+        setTfaSetupPassword("");
+        setTfaStatus({ type: "ok", msg: data.message });
+      } else {
+        setTfaStatus({ type: "err", msg: data.error || "Could not start 2FA setup." });
+      }
+    } catch {
+      setTfaStatus({ type: "err", msg: "Network error. Please try again." });
+    } finally {
+      setTfaBusy(false);
+    }
+  };
+
+  const handleConfirm2FAEnable = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTfaStatus(null);
+    setTfaBusy(true);
+    try {
+      const res = await fetch("/api/auth/2fa/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: tfaVerifyCode.trim(), mode: "enable" }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setTwoFactorEnabled(true);
+        setTfaSetupData(null);
+        setTfaVerifyCode("");
+        setTfaBackupCodes(data.backupCodes || null);
+        setTfaStatus({ type: "ok", msg: data.message });
+      } else {
+        setTfaStatus({ type: "err", msg: data.error || "Invalid 6-digit code." });
+      }
+    } catch {
+      setTfaStatus({ type: "err", msg: "Network error. Please try again." });
+    } finally {
+      setTfaBusy(false);
+    }
+  };
+
+  const handleDisable2FA = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTfaStatus(null);
+    setTfaBusy(true);
+    try {
+      const res = await fetch("/api/auth/2fa/disable", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          password: tfaDisablePassword,
+          code: tfaDisableCode.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setTwoFactorEnabled(false);
+        setTfaDisablePassword("");
+        setTfaDisableCode("");
+        setTfaBackupCodes(null);
+        setTfaStatus({ type: "ok", msg: data.message });
+      } else {
+        setTfaStatus({ type: "err", msg: data.error || "Could not disable 2FA." });
+      }
+    } catch {
+      setTfaStatus({ type: "err", msg: "Network error. Please try again." });
+    } finally {
+      setTfaBusy(false);
+    }
+  };
+
+  const handleSignOutAllDevices = async () => {
+    if (!confirm("Sign out all active devices and browsers? You will need to sign in again.")) {
+      return;
+    }
+    setSigningOutAll(true);
+    try {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ allDevices: true }),
+      });
+      window.location.href = "/login";
+    } catch {
+      setSigningOutAll(false);
+    }
+  };
+
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setPwStatus(null);
-    if (newPassword.length < 8) {
-      setPwStatus({ type: "err", msg: "New password must be at least 8 characters." });
+    if (newPassword.length < 8 || newPassword.length > 72) {
+      setPwStatus({ type: "err", msg: "New password must be 8–72 characters." });
       return;
     }
     if (newPassword !== confirmNewPassword) {
@@ -131,14 +258,24 @@ export default function SettingsPage() {
       const res = await fetch("/api/auth/password", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ currentPassword, newPassword }),
+        body: JSON.stringify({
+          currentPassword,
+          newPassword,
+          ...(twoFactorEnabled && pwTwoFactorCode.trim()
+            ? { twoFactorCode: pwTwoFactorCode.trim() }
+            : {}),
+        }),
       });
       const data = await res.json();
       if (res.ok) {
-        setPwStatus({ type: "ok", msg: "Password updated successfully." });
+        setPwStatus({
+          type: "ok",
+          msg: data.message || "Password updated and other sessions signed out.",
+        });
         setCurrentPassword("");
         setNewPassword("");
         setConfirmNewPassword("");
+        setPwTwoFactorCode("");
       } else {
         setPwStatus({ type: "err", msg: data.error || "Failed to update password." });
       }
@@ -152,12 +289,22 @@ export default function SettingsPage() {
   const handleDeleteAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     setDeleteError(null);
+    if (deleteConfirmText.trim() !== "DELETE") {
+      setDeleteError('Please type "DELETE" to confirm permanent account erasure.');
+      return;
+    }
     setDeleting(true);
     try {
       const res = await fetch("/api/auth/account", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password: deletePassword }),
+        body: JSON.stringify({
+          password: deletePassword,
+          confirmation: "DELETE",
+          ...(twoFactorEnabled && deleteTwoFactorCode.trim()
+            ? { twoFactorCode: deleteTwoFactorCode.trim() }
+            : {}),
+        }),
       });
       const data = await res.json();
       if (res.ok) {
@@ -181,8 +328,10 @@ export default function SettingsPage() {
       if (res.ok) {
         setVerifyFeedback({
           msg: data.delivered
-            ? "Verification link sent to your email."
-            : "Email delivery preview mode — click below to verify now:",
+            ? "Verification link sent to your email inbox."
+            : data.previewUrl
+            ? "Local dev preview link ready:"
+            : data.message || "Verification link requested.",
           previewUrl: data.previewUrl,
         });
       } else {
@@ -192,6 +341,12 @@ export default function SettingsPage() {
       setVerifyFeedback({ msg: "Network error." });
     } finally {
       setVerifyingEmail(false);
+    }
+  };
+
+  const copyToClipboard = (text: string) => {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      navigator.clipboard.writeText(text).catch(() => {});
     }
   };
 
@@ -215,7 +370,7 @@ export default function SettingsPage() {
           Profile &amp; <span className="text-accent-major">Account Settings</span>
         </h1>
         <p className="text-sm text-ink-muted mt-1">
-          Manage your personal profile, monthly income benchmarks, financial preferences, and privacy controls.
+          Manage your personal profile, monthly income benchmarks, 2FA security, and privacy controls.
         </p>
       </div>
 
@@ -278,7 +433,7 @@ export default function SettingsPage() {
                       href={verifyFeedback.previewUrl}
                       className="font-bold text-accent-major underline"
                     >
-                      Open Verification Link
+                      Open Local Verification Link
                     </a>
                   )}
                 </div>
@@ -439,7 +594,7 @@ export default function SettingsPage() {
           >
             <Lock className="w-4 h-4 text-accent-major" />
             <h2 className="text-base font-bold text-ink">
-              Security, Privacy &amp; Data Portability
+              Privacy, AI Consent &amp; Data Portability
             </h2>
           </div>
 
@@ -452,9 +607,11 @@ export default function SettingsPage() {
               className="mt-0.5 w-4 h-4 accent-[var(--accent-major)] rounded"
             />
             <label htmlFor="aiConsent" className="text-ink leading-relaxed">
-              <strong>Enable AI Financial Reasoning on aggregated category metrics</strong>
+              <strong>Opt in to external Gemini AI reasoning (anonymized aggregates only)</strong>
               <span className="block text-[11px] text-ink-subtle mt-0.5">
-                Fin-Lit only transmits aggregated category totals for natural language reasoning. UPI PINs, bank credentials, and raw PII are never collected or sent.
+                Off by default. When enabled, Fin-Lit sends only anonymized category totals (never
+                your name, email, merchant names, UPI PINs, or raw transactions) to Google Gemini
+                for natural-language advice.
               </span>
             </label>
           </div>
@@ -464,9 +621,17 @@ export default function SettingsPage() {
             style={{ borderTop: "1px solid var(--border-subtle)" }}
           >
             <div>
-              <div className="text-xs font-bold text-ink">Data Portability</div>
+              <div className="text-xs font-bold text-ink">Data Portability &amp; Policies</div>
               <div className="text-[11px] text-ink-subtle">
-                Download a complete, structured JSON export of all your transactions, budgets, goals, and history.
+                Download your full JSON archive or review our{" "}
+                <Link href="/privacy" className="text-accent-major font-semibold hover:underline">
+                  Privacy Policy
+                </Link>{" "}
+                &amp;{" "}
+                <Link href="/terms" className="text-accent-major font-semibold hover:underline">
+                  Terms of Service
+                </Link>
+                .
               </div>
             </div>
             <a
@@ -499,14 +664,218 @@ export default function SettingsPage() {
         </div>
       </form>
 
-      {/* Change Password Card */}
-      <form onSubmit={handleChangePassword} className="ns-shell p-6 space-y-4">
+      {/* Two-Factor Authentication (TOTP) Card (Audit Check R2.4) */}
+      <div className="ns-shell p-6 space-y-4">
         <div
-          className="flex items-center space-x-2 pb-2.5"
+          className="flex items-center justify-between pb-2.5 flex-wrap gap-2"
           style={{ borderBottom: "1px solid var(--border-subtle)" }}
         >
-          <KeyRound className="w-4 h-4 text-accent-major" />
-          <h2 className="text-base font-bold text-ink">Change Password</h2>
+          <div className="flex items-center space-x-2">
+            <ShieldCheck className="w-4 h-4 text-accent-major" />
+            <h2 className="text-base font-bold text-ink">
+              Two-Factor Authentication (2FA)
+            </h2>
+          </div>
+          <span
+            className="ns-badge text-[10px] uppercase tracking-wider px-2.5 py-0.5"
+            style={
+              twoFactorEnabled
+                ? undefined
+                : { opacity: 0.7 }
+            }
+          >
+            {twoFactorEnabled ? "Active (TOTP)" : "Not Enabled"}
+          </span>
+        </div>
+
+        <p className="text-xs text-ink-muted leading-relaxed">
+          Protect your Fin-Lit account with time-based one-time passwords (Google Authenticator,
+          Authy, or 1Password). Required for sign-in, password changes, and account deletion when
+          enabled.
+        </p>
+
+        {tfaStatus && (
+          <div
+            className="p-3 rounded-xl text-xs font-semibold border"
+            style={{
+              backgroundColor:
+                tfaStatus.type === "ok"
+                  ? "var(--badge-bg)"
+                  : "var(--status-danger-bg)",
+              borderColor:
+                tfaStatus.type === "ok"
+                  ? "var(--badge-border)"
+                  : "var(--status-danger)",
+              color:
+                tfaStatus.type === "ok"
+                  ? "var(--accent-major)"
+                  : "var(--status-danger)",
+            }}
+          >
+            {tfaStatus.msg}
+          </div>
+        )}
+
+        {tfaBackupCodes && (
+          <div className="ns-card p-4 space-y-2.5 border border-[var(--accent-major)]">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-accent-major">
+                Single-Use Recovery Codes (Save Now)
+              </span>
+              <button
+                type="button"
+                onClick={() => copyToClipboard(tfaBackupCodes.join("\n"))}
+                className="text-[11px] font-bold text-accent-major hover:underline inline-flex items-center space-x-1"
+              >
+                <Copy className="w-3 h-3" />
+                <span>Copy All</span>
+              </button>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-xs text-ink">
+              {tfaBackupCodes.map((c) => (
+                <div
+                  key={c}
+                  className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-canvas)] text-center border border-[var(--border-subtle)]"
+                >
+                  {c}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {!twoFactorEnabled ? (
+          tfaSetupData ? (
+            <div className="space-y-4">
+              <div className="ns-card p-4 space-y-2.5 text-xs">
+                <div className="font-bold text-ink">Step 1: Add Setup Key to Authenticator App</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <code className="px-3 py-1.5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-subtle)] font-mono text-xs text-accent-major break-all">
+                    {tfaSetupData.secret}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard(tfaSetupData.secret)}
+                    className="ns-btn-secondary px-3 py-1.5 text-[11px] inline-flex items-center space-x-1"
+                  >
+                    <Copy className="w-3 h-3" />
+                    <span>Copy Key</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard(tfaSetupData.otpauthUri)}
+                    className="ns-btn-secondary px-3 py-1.5 text-[11px]"
+                  >
+                    Copy otpauth:// URI
+                  </button>
+                </div>
+              </div>
+
+              <form onSubmit={handleConfirm2FAEnable} className="flex flex-wrap items-end gap-3 text-xs">
+                <div className="flex-1 min-w-[200px]">
+                  <label className="block font-bold uppercase tracking-wider text-accent-major mb-1.5">
+                    Step 2: Enter 6-Digit Code to Activate
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="123456"
+                    value={tfaVerifyCode}
+                    onChange={(e) => setTfaVerifyCode(e.target.value)}
+                    className="ns-input w-full px-3.5 py-2 text-sm font-mono tracking-widest"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={tfaBusy || tfaVerifyCode.trim().length < 6}
+                  className="ns-btn-primary px-5 py-2 text-xs disabled:opacity-50"
+                >
+                  {tfaBusy ? "Activating..." : "Activate 2FA"}
+                </button>
+              </form>
+            </div>
+          ) : (
+            <form onSubmit={handleStart2FASetup} className="flex flex-wrap items-end gap-3 text-xs">
+              <div className="flex-1 min-w-[220px]">
+                <label className="block font-bold uppercase tracking-wider text-accent-major mb-1.5">
+                  Confirm Current Password to Enroll 2FA
+                </label>
+                <input
+                  type="password"
+                  required
+                  placeholder="Enter your password"
+                  value={tfaSetupPassword}
+                  onChange={(e) => setTfaSetupPassword(e.target.value)}
+                  className="ns-input w-full px-3.5 py-2 text-sm"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={tfaBusy || !tfaSetupPassword}
+                className="ns-btn-primary px-5 py-2 text-xs disabled:opacity-50"
+              >
+                {tfaBusy ? "Preparing..." : "Enable 2FA"}
+              </button>
+            </form>
+          )
+        ) : (
+          <form onSubmit={handleDisable2FA} className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end text-xs">
+            <div>
+              <label className="block font-bold uppercase tracking-wider text-accent-major mb-1.5">
+                Current Password
+              </label>
+              <input
+                type="password"
+                required
+                placeholder="••••••••"
+                value={tfaDisablePassword}
+                onChange={(e) => setTfaDisablePassword(e.target.value)}
+                className="ns-input w-full px-3.5 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block font-bold uppercase tracking-wider text-accent-major mb-1.5">
+                2FA or Recovery Code
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="123456"
+                value={tfaDisableCode}
+                onChange={(e) => setTfaDisableCode(e.target.value)}
+                className="ns-input w-full px-3.5 py-2 text-sm font-mono"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={tfaBusy || !tfaDisablePassword || !tfaDisableCode}
+              className="ns-btn-secondary px-4 py-2 text-xs disabled:opacity-50"
+            >
+              {tfaBusy ? "Disabling..." : "Disable 2FA"}
+            </button>
+          </form>
+        )}
+      </div>
+
+      {/* Change Password & Active Sessions Card */}
+      <form onSubmit={handleChangePassword} className="ns-shell p-6 space-y-4">
+        <div
+          className="flex items-center justify-between pb-2.5 flex-wrap gap-2"
+          style={{ borderBottom: "1px solid var(--border-subtle)" }}
+        >
+          <div className="flex items-center space-x-2">
+            <KeyRound className="w-4 h-4 text-accent-major" />
+            <h2 className="text-base font-bold text-ink">Password &amp; Sessions</h2>
+          </div>
+          <button
+            type="button"
+            onClick={handleSignOutAllDevices}
+            disabled={signingOutAll}
+            className="ns-btn-secondary px-3 py-1.5 text-[11px] inline-flex items-center space-x-1.5 disabled:opacity-50"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>{signingOutAll ? "Signing out..." : "Sign Out All Devices"}</span>
+          </button>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
@@ -517,6 +886,7 @@ export default function SettingsPage() {
             <input
               type="password"
               required
+              maxLength={72}
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
               className="ns-input w-full px-3.5 py-2 text-sm"
@@ -524,12 +894,13 @@ export default function SettingsPage() {
           </div>
           <div>
             <label className="block font-bold uppercase tracking-wider text-accent-major mb-1.5">
-              New Password (min 8)
+              New Password (8–72)
             </label>
             <input
               type="password"
               required
               minLength={8}
+              maxLength={72}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               className="ns-input w-full px-3.5 py-2 text-sm"
@@ -543,12 +914,29 @@ export default function SettingsPage() {
               type="password"
               required
               minLength={8}
+              maxLength={72}
               value={confirmNewPassword}
               onChange={(e) => setConfirmNewPassword(e.target.value)}
               className="ns-input w-full px-3.5 py-2 text-sm"
             />
           </div>
         </div>
+
+        {twoFactorEnabled && (
+          <div className="max-w-xs text-xs">
+            <label className="block font-bold uppercase tracking-wider text-accent-major mb-1.5">
+              2FA Authenticator Code
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="6-digit code or backup code"
+              value={pwTwoFactorCode}
+              onChange={(e) => setPwTwoFactorCode(e.target.value)}
+              className="ns-input w-full px-3.5 py-2 text-sm font-mono"
+            />
+          </div>
+        )}
 
         <div className="flex items-center justify-between pt-1">
           <div>
@@ -595,13 +983,17 @@ export default function SettingsPage() {
         </div>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <p className="text-xs text-ink-muted max-w-xl">
-            Permanently delete your Fin-Lit account and erase all transactions, budgets, savings goals, subscriptions, and AI insights from our database. This action cannot be undone.
+            Permanently delete your Fin-Lit account and erase all transactions, budgets, savings
+            goals, subscriptions, AI insights, and personal audit logs from our database. This
+            action cannot be undone.
           </p>
           <button
             type="button"
             onClick={() => {
               setIsDeleteModalOpen(true);
               setDeletePassword("");
+              setDeleteConfirmText("");
+              setDeleteTwoFactorCode("");
               setDeleteError(null);
             }}
             className="px-4 py-2 rounded-xl text-xs font-bold flex items-center space-x-1.5 border transition-colors"
@@ -631,7 +1023,8 @@ export default function SettingsPage() {
               </h3>
             </div>
             <p className="text-xs text-ink-muted leading-relaxed">
-              Enter your password to permanently erase your account and all financial records.
+              Enter your password and type <strong>DELETE</strong> to permanently erase your
+              account and all financial records.
             </p>
 
             {deleteError && (
@@ -646,7 +1039,7 @@ export default function SettingsPage() {
               </div>
             )}
 
-            <form onSubmit={handleDeleteAccount} className="space-y-4">
+            <form onSubmit={handleDeleteAccount} className="space-y-3">
               <input
                 type="password"
                 required
@@ -655,7 +1048,25 @@ export default function SettingsPage() {
                 onChange={(e) => setDeletePassword(e.target.value)}
                 className="ns-input w-full px-3.5 py-2 text-sm"
               />
-              <div className="flex items-center justify-end space-x-2">
+              <input
+                type="text"
+                required
+                placeholder='Type "DELETE" to confirm'
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                className="ns-input w-full px-3.5 py-2 text-sm font-mono"
+              />
+              {twoFactorEnabled && (
+                <input
+                  type="text"
+                  required
+                  placeholder="Enter 6-digit 2FA or recovery code"
+                  value={deleteTwoFactorCode}
+                  onChange={(e) => setDeleteTwoFactorCode(e.target.value)}
+                  className="ns-input w-full px-3.5 py-2 text-sm font-mono"
+                />
+              )}
+              <div className="flex items-center justify-end space-x-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setIsDeleteModalOpen(false)}
@@ -665,7 +1076,7 @@ export default function SettingsPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={deleting || !deletePassword}
+                  disabled={deleting || !deletePassword || deleteConfirmText.trim() !== "DELETE"}
                   className="px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-50"
                   style={{
                     backgroundColor: "var(--status-danger)",

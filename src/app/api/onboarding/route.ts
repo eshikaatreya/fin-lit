@@ -2,261 +2,273 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { getActiveUser, unauthorizedResponse } from "@/lib/auth-helper";
 import { DEFAULT_CATEGORIES, getCurrentMonthString } from "@/lib/constants";
+import {
+  assertSameOrigin,
+  checkRateLimit,
+  getTrustedClientIp,
+  rateLimitExceededResponse,
+  safeServerError,
+  writeAuditLog,
+} from "@/lib/security";
+import { onboardingSchema, validationErrorResponse } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
   try {
+    const csrfError = assertSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const activeUser = await getActiveUser(request);
-    if (!activeUser) {
-      return unauthorizedResponse();
+    if (!activeUser) return unauthorizedResponse();
+
+    const ip = getTrustedClientIp(request);
+    const limit = await checkRateLimit({
+      key: `onboarding:post:${activeUser.id}`,
+      limit: 10,
+      windowMs: 60 * 60 * 1000,
+    });
+    if (!limit.allowed) {
+      return rateLimitExceededResponse(limit.retryAfterSeconds);
     }
 
-    const body = await request.json();
+    const rawBody = await request.json().catch(() => null);
+    const parsed = onboardingSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return validationErrorResponse(parsed.error);
+    }
+
     const {
-      // Step 1: Personal
       fullName,
       age,
       mobileNumber,
-      currency = "INR",
-      financialExperience = "BEGINNER",
-
-      // Step 2: Occupation
-      occupationType = "WORKING_PROFESSIONAL",
-      monthlyIncome,
-      additionalIncome = 0,
-      salaryFrequency = "MONTHLY",
-      occupationDetails = {},
-
-      // Step 3: Savings Target & Goals
+      currency,
+      financialExperience,
+      occupationType,
+      monthlyIncome: incomeVal,
+      additionalIncome,
+      salaryFrequency,
+      occupationDetails,
+      detailsJson,
       monthlySavingsTarget,
-      savingsTargetType = "PERCENTAGE",
-      savingsGoals = [],
+      savingsTargetType,
+      aiConsentGiven,
+      savingsGoals,
+      commitments,
+      budgetPreference,
+      customAllocations,
+      manualAllocations,
+    } = parsed.data;
 
-      // Step 4: Fixed commitments
-      commitments = [],
-
-      // Step 5: Budget
-      budgetPreference = "AI_RECOMMENDED",
-      customAllocations = {},
-    } = body;
-
-    if (!monthlyIncome) {
-      return NextResponse.json(
-        { error: "Monthly income or allowance is required." },
-        { status: 400 }
-      );
-    }
-
-    const incomeVal = parseFloat(monthlyIncome);
+    const parsedAge =
+      typeof age === "number" ? age : activeUser.age;
     const savingsVal =
-      parseFloat(monthlySavingsTarget) || Math.round(incomeVal * 0.2);
+      typeof monthlySavingsTarget === "number" && monthlySavingsTarget > 0
+        ? monthlySavingsTarget
+        : Math.round(incomeVal * 0.2);
 
-    // 1. Update Authenticated User & upsert UserProfile / FinancialProfile
-    const user = await prisma.user.update({
-      where: { id: activeUser.id },
-      data: {
-        fullName: fullName ? fullName.trim() : activeUser.fullName,
-        age: age ? parseInt(age) : activeUser.age,
-        mobileNumber: mobileNumber || activeUser.mobileNumber,
-        currency,
-        financialExperience,
-        onboardingCompleted: true,
-        userProfile: {
-          upsert: {
-            create: {
-              occupationType,
-              monthlyIncome: incomeVal,
-              additionalIncome: parseFloat(additionalIncome) || 0,
-              salaryFrequency,
-              detailsJson: JSON.stringify(occupationDetails),
-            },
-            update: {
-              occupationType,
-              monthlyIncome: incomeVal,
-              additionalIncome: parseFloat(additionalIncome) || 0,
-              salaryFrequency,
-              detailsJson: JSON.stringify(occupationDetails),
-            },
-          },
-        },
-        financialProfile: {
-          upsert: {
-            create: {
-              monthlySavingsTarget: savingsVal,
-              savingsTargetType,
-              savingsPercentage:
-                incomeVal > 0 ? Math.round((savingsVal / incomeVal) * 100) : 20,
-              financialHealthScore: 75,
-              aiConsentGiven: true,
-            },
-            update: {
-              monthlySavingsTarget: savingsVal,
-              savingsTargetType,
-              savingsPercentage:
-                incomeVal > 0 ? Math.round((savingsVal / incomeVal) * 100) : 20,
-            },
-          },
-        },
-      },
-      select: {
-        id: true,
-        fullName: true,
-        email: true,
-        currency: true,
-        onboardingCompleted: true,
-      },
-    });
+    const mergedDetails = detailsJson || occupationDetails || {};
+    const mergedAllocations = { ...manualAllocations, ...customAllocations };
+    const currentMonth = getCurrentMonthString();
+    const discretionaryBudget = Math.max(0, incomeVal - savingsVal);
 
-    // 2. Ensure Default Payment Source exists
-    const existingPaymentSource = await prisma.paymentSource.findFirst({
-      where: { userId: user.id },
-    });
-    if (!existingPaymentSource) {
-      await prisma.paymentSource.create({
+    // Execute entire onboarding atomically (Check 5.6, 11.2, 12.2)
+    const { user, budgetId } = await prisma.$transaction(async (tx) => {
+      const updatedUser = await tx.user.update({
+        where: { id: activeUser.id },
         data: {
-          userId: user.id,
-          name:
-            occupationType === "STUDENT" ? "Paytm Student UPI" : "Google Pay UPI",
-          type: "UPI",
-          provider: occupationType === "STUDENT" ? "PAYTM" : "GPAY",
-          isDefault: true,
+          fullName: fullName || activeUser.fullName,
+          age: parsedAge,
+          mobileNumber: mobileNumber !== undefined ? mobileNumber : activeUser.mobileNumber,
+          currency,
+          financialExperience,
+          onboardingCompleted: true,
+          userProfile: {
+            upsert: {
+              create: {
+                occupationType,
+                monthlyIncome: incomeVal,
+                additionalIncome,
+                salaryFrequency,
+                detailsJson: JSON.stringify(mergedDetails),
+              },
+              update: {
+                occupationType,
+                monthlyIncome: incomeVal,
+                additionalIncome,
+                salaryFrequency,
+                detailsJson: JSON.stringify(mergedDetails),
+              },
+            },
+          },
+          financialProfile: {
+            upsert: {
+              create: {
+                monthlySavingsTarget: savingsVal,
+                savingsTargetType,
+                savingsPercentage:
+                  incomeVal > 0 ? Math.round((savingsVal / incomeVal) * 100) : 20,
+                financialHealthScore: 75,
+                // Check 12.2: Explicit opt-in only (defaults to false)
+                aiConsentGiven: Boolean(aiConsentGiven),
+              },
+              update: {
+                monthlySavingsTarget: savingsVal,
+                savingsTargetType,
+                savingsPercentage:
+                  incomeVal > 0 ? Math.round((savingsVal / incomeVal) * 100) : 20,
+                aiConsentGiven: Boolean(aiConsentGiven),
+              },
+            },
+          },
+        },
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          currency: true,
+          onboardingCompleted: true,
         },
       });
-    }
 
-    // 3. Create Savings Goals
-    if (Array.isArray(savingsGoals) && savingsGoals.length > 0) {
-      for (const goal of savingsGoals) {
-        if (goal.name && goal.targetAmount) {
-          await prisma.savingsGoal.create({
-            data: {
-              userId: user.id,
-              name: goal.name,
-              targetAmount: parseFloat(goal.targetAmount),
-              currentAmount: parseFloat(goal.currentAmount || 0),
-              category: goal.category || "OTHER",
-              icon: goal.icon || "Target",
-              color: goal.color || "#83B4FF",
-              status: "IN_PROGRESS",
-            },
-          });
-        }
-      }
-    }
-
-    // 4. Create Commitments / Recurring
-    if (Array.isArray(commitments)) {
-      for (const com of commitments) {
-        if (com.name && com.amount) {
-          await prisma.recurringTransaction.create({
-            data: {
-              userId: user.id,
-              name: com.name,
-              expectedAmount: parseFloat(com.amount),
-              recurrence: com.frequency || "MONTHLY",
-              nextDueDate: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000),
-            },
-          });
-        }
-      }
-    }
-
-    // 5. Ensure system default categories exist (self-healing for fresh databases)
-    let categories = await prisma.transactionCategory.findMany({
-      where: { isSystemDefault: true },
-    });
-
-    if (categories.length === 0) {
-      for (const def of DEFAULT_CATEGORIES) {
-        await prisma.transactionCategory.create({
+      const existingPaymentSource = await tx.paymentSource.findFirst({
+        where: { userId: updatedUser.id },
+      });
+      if (!existingPaymentSource) {
+        await tx.paymentSource.create({
           data: {
+            userId: updatedUser.id,
+            name:
+              occupationType === "STUDENT" ? "Paytm Student UPI" : "Google Pay UPI",
+            type: "UPI",
+            provider: occupationType === "STUDENT" ? "PAYTM" : "GPAY",
+            isDefault: true,
+          },
+        });
+      }
+
+      if (savingsGoals.length > 0) {
+        await tx.savingsGoal.createMany({
+          data: savingsGoals.map((g) => ({
+            userId: updatedUser.id,
+            name: g.name,
+            targetAmount: g.targetAmount,
+            currentAmount: g.currentAmount ?? 0,
+            category: g.category,
+            icon: g.icon || "Target",
+            color: g.color || "#83B4FF",
+            status: "IN_PROGRESS",
+          })),
+        });
+      }
+
+      if (commitments.length > 0) {
+        await tx.recurringTransaction.createMany({
+          data: commitments.map((c) => ({
+            userId: updatedUser.id,
+            name: c.name,
+            expectedAmount: c.amount,
+            recurrence: c.frequency || c.recurrence || "MONTHLY",
+            nextDueDate: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000),
+          })),
+        });
+      }
+
+      let categories = await tx.transactionCategory.findMany({
+        where: { isSystemDefault: true },
+      });
+
+      if (categories.length === 0) {
+        await tx.transactionCategory.createMany({
+          data: DEFAULT_CATEGORIES.map((def) => ({
             name: def.name,
             icon: def.icon,
             color: def.color,
             type: "EXPENSE",
             isSystemDefault: true,
             userId: null,
+          })),
+        });
+        categories = await tx.transactionCategory.findMany({
+          where: { isSystemDefault: true },
+        });
+      }
+
+      const budget = await tx.budget.upsert({
+        where: { userId_month: { userId: updatedUser.id, month: currentMonth } },
+        create: {
+          userId: updatedUser.id,
+          month: currentMonth,
+          totalIncome: incomeVal,
+          totalAllocated: discretionaryBudget,
+          savingsTarget: savingsVal,
+          status: "ACTIVE",
+        },
+        update: {
+          totalIncome: incomeVal,
+          totalAllocated: discretionaryBudget,
+          savingsTarget: savingsVal,
+        },
+      });
+
+      for (const cat of categories) {
+        const def = DEFAULT_CATEGORIES.find((d) => d.name === cat.name);
+        let allocated = 0;
+
+        if (budgetPreference === "MANUAL" && mergedAllocations[cat.id] !== undefined) {
+          allocated = mergedAllocations[cat.id];
+        } else if (def) {
+          const pct =
+            occupationType === "STUDENT"
+              ? def.suggestedPercentage.student
+              : def.suggestedPercentage.professional;
+          allocated = Math.round((discretionaryBudget * pct) / 100);
+        }
+
+        await tx.budgetAllocation.upsert({
+          where: {
+            budgetId_categoryId: { budgetId: budget.id, categoryId: cat.id },
+          },
+          create: {
+            budgetId: budget.id,
+            categoryId: cat.id,
+            allocatedAmount: allocated,
+            spentAmount: 0,
+          },
+          update: {
+            allocatedAmount: allocated,
           },
         });
       }
-      categories = await prisma.transactionCategory.findMany({
-        where: { isSystemDefault: true },
+
+      await tx.notification.create({
+        data: {
+          userId: updatedUser.id,
+          title: `Welcome to Fin-Lit, ${updatedUser.fullName}!`,
+          message: `Your ${currentMonth} budget of ₹${discretionaryBudget.toLocaleString("en-IN")} is live with a ₹${savingsVal.toLocaleString("en-IN")} savings target.`,
+          type: "DAILY_SUMMARY",
+          priority: "MEDIUM",
+        },
       });
-    }
 
-    // 6. Upsert Active Budget & Initial Allocations
-    const currentMonth = getCurrentMonthString();
-    const discretionaryBudget = Math.max(0, incomeVal - savingsVal);
-
-    const budget = await prisma.budget.upsert({
-      where: { userId_month: { userId: user.id, month: currentMonth } },
-      create: {
-        userId: user.id,
-        month: currentMonth,
-        totalIncome: incomeVal,
-        totalAllocated: discretionaryBudget,
-        savingsTarget: savingsVal,
-        status: "ACTIVE",
-      },
-      update: {
-        totalIncome: incomeVal,
-        totalAllocated: discretionaryBudget,
-        savingsTarget: savingsVal,
-      },
+      return { user: updatedUser, budgetId: budget.id };
     });
 
-    for (const cat of categories) {
-      const def = DEFAULT_CATEGORIES.find((d) => d.name === cat.name);
-      let allocated = 0;
-
-      if (budgetPreference === "MANUAL" && customAllocations[cat.id]) {
-        allocated = parseFloat(customAllocations[cat.id]) || 0;
-      } else if (def) {
-        const pct =
-          occupationType === "STUDENT"
-            ? def.suggestedPercentage.student
-            : def.suggestedPercentage.professional;
-        allocated = Math.round((discretionaryBudget * pct) / 100);
-      }
-
-      await prisma.budgetAllocation.upsert({
-        where: {
-          budgetId_categoryId: { budgetId: budget.id, categoryId: cat.id },
-        },
-        create: {
-          budgetId: budget.id,
-          categoryId: cat.id,
-          allocatedAmount: allocated,
-          spentAmount: 0,
-        },
-        update: {
-          allocatedAmount: allocated,
-        },
-      });
-    }
-
-    // 7. Create Welcome Notification
-    await prisma.notification.create({
-      data: {
-        userId: user.id,
-        title: `Welcome to Fin-Lit, ${user.fullName}!`,
-        message: `Your ${currentMonth} budget of ₹${discretionaryBudget.toLocaleString("en-IN")} is live with a ₹${savingsVal.toLocaleString("en-IN")} savings target.`,
-        type: "DAILY_SUMMARY",
-        priority: "MEDIUM",
-      },
+    await writeAuditLog({
+      userId: user.id,
+      action: "ONBOARDING_COMPLETED",
+      entityType: "User",
+      entityId: user.id,
+      details: { aiConsentGiven: Boolean(aiConsentGiven) },
+      ipAddress: ip,
     });
 
     return NextResponse.json({
       success: true,
       user,
-      budgetId: budget.id,
+      budgetId,
     });
-  } catch (error: any) {
-    console.error("Onboarding error:", error);
-    return NextResponse.json(
-      { error: error.message || "Failed to complete onboarding." },
-      { status: 500 }
-    );
+  } catch (error) {
+    return safeServerError("POST /api/onboarding", error);
   }
 }

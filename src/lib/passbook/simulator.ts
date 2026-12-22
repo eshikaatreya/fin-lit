@@ -1,6 +1,7 @@
-// Fin-Lit Simulated UPI Live Transaction Generator
-// Spec Section 5 - Realistic UPI transactions for demonstration and testing
+// Fin-Lit Simulated UPI Live Transaction Generator (Non-Production Only)
+// Spec Section 5 & Check 4.2: Uses cryptographic randomness for UTR & idempotency IDs.
 
+import crypto from "crypto";
 import { predictTransactionCategory } from "../ai/categorizer";
 
 const SAMPLE_UPI_MERCHANTS = [
@@ -17,12 +18,11 @@ const SAMPLE_UPI_MERCHANTS = [
 ];
 
 export function generateRandomUPITransaction(userId: string) {
-  const item = SAMPLE_UPI_MERCHANTS[Math.floor(Math.random() * SAMPLE_UPI_MERCHANTS.length)];
-  const amount = Math.floor(Math.random() * (item.amountRange[1] - item.amountRange[0]) + item.amountRange[0]);
+  const item = SAMPLE_UPI_MERCHANTS[crypto.randomInt(0, SAMPLE_UPI_MERCHANTS.length)];
+  const amount = crypto.randomInt(item.amountRange[0], item.amountRange[1]);
   const date = new Date();
 
-  // 12-digit Indian UTR number
-  const utr = Math.floor(100000000000 + Math.random() * 900000000000);
+  const utr = crypto.randomInt(100_000_000_000, 999_999_999_999);
   const ref = `UPI/${utr}/${item.merchant.toUpperCase().replace(/\s+/g, "")}`;
 
   const categoryPrediction = predictTransactionCategory(item.merchant, item.desc, amount);
@@ -36,7 +36,7 @@ export function generateRandomUPITransaction(userId: string) {
     description: item.desc,
     paymentMethod: "UPI",
     referenceId: ref,
-    idempotencyKey: `upi_sim_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+    idempotencyKey: `upi_sim_${crypto.randomUUID()}`,
     status: "COMPLETED",
     aiSuggestedCategory: categoryPrediction.suggestedCategory,
     userConfirmedCategory: true,

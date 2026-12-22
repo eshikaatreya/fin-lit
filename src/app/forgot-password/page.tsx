@@ -1,17 +1,24 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useCallback } from "react";
 import Link from "next/link";
 import { Mail, ArrowRight, ArrowLeft, KeyRound, CheckCircle2, AlertCircle } from "lucide-react";
+import TurnstileWidget from "@/components/common/TurnstileWidget";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
+  const [website, setWebsite] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{
     message: string;
     previewUrl?: string;
   } | null>(null);
+
+  const handleTurnstileToken = useCallback((tok: string) => {
+    setTurnstileToken(tok);
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -23,7 +30,11 @@ export default function ForgotPasswordPage() {
       const res = await fetch("/api/auth/forgot-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({
+          email,
+          website,
+          ...(turnstileToken ? { turnstileToken } : {}),
+        }),
       });
 
       const data = await res.json();
@@ -55,7 +66,7 @@ export default function ForgotPasswordPage() {
             Reset your <span className="text-accent-major">password</span>
           </h1>
           <p className="text-sm text-ink-muted">
-            Enter your account email and we&rsquo;ll generate a secure one-time reset link valid for 1 hour.
+            Enter your account email and we&rsquo;ll send a secure one-time reset link valid for 1 hour.
           </p>
         </div>
 
@@ -79,7 +90,7 @@ export default function ForgotPasswordPage() {
               <div className="p-4 rounded-xl bg-[var(--badge-bg)] border border-[var(--badge-border)] text-xs space-y-2">
                 <div className="flex items-center space-x-2 font-bold text-accent-major">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>Reset Link Ready</span>
+                  <span>Check Your Inbox</span>
                 </div>
                 <p className="text-ink-muted leading-relaxed">{result.message}</p>
               </div>
@@ -89,13 +100,26 @@ export default function ForgotPasswordPage() {
                   href={result.previewUrl}
                   className="ns-btn-primary w-full py-3 text-xs flex items-center justify-center space-x-2"
                 >
-                  <span>Open One-Time Password Reset Link</span>
+                  <span>Open Local Dev Reset Link</span>
                   <ArrowRight className="w-4 h-4" />
                 </a>
               )}
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="sr-only" aria-hidden="true">
+                <label htmlFor="forgot-website">Website</label>
+                <input
+                  id="forgot-website"
+                  type="text"
+                  name="website"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={website}
+                  onChange={(e) => setWebsite(e.target.value)}
+                />
+              </div>
+
               <div>
                 <label className="block text-[11px] font-bold uppercase tracking-wider text-accent-major mb-1.5">
                   Email Address
@@ -114,12 +138,14 @@ export default function ForgotPasswordPage() {
                 </div>
               </div>
 
+              <TurnstileWidget onToken={handleTurnstileToken} />
+
               <button
                 type="submit"
                 disabled={loading}
                 className="ns-btn-primary w-full py-3 text-sm flex items-center justify-center space-x-2 disabled:opacity-50"
               >
-                <span>{loading ? "Generating link..." : "Send Reset Link"}</span>
+                <span>{loading ? "Sending link..." : "Send Reset Link"}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>

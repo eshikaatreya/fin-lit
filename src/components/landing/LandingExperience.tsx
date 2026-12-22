@@ -589,7 +589,7 @@ export default function LandingExperience() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  // Escape key closes modals
+  // Escape key closes modals + clean up toast timer on unmount
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -598,7 +598,12 @@ export default function LandingExperience() {
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
   }, []);
 
   // 3. Interactive INR SIP Compound Growth Calculation (12% p.a. Indian index SIP educational estimate)
@@ -1625,6 +1630,19 @@ export default function LandingExperience() {
           <p className="text-xs text-[#FDFFE2]/65">
             Fin-Lit &bull; Midnight Sky &amp; Cream AI Personal Financial Intelligence Platform
           </p>
+          <div className="flex justify-center gap-4 mt-2.5 text-xs">
+            <a href="/privacy" className="text-[#83B4FF] hover:underline font-semibold">
+              Privacy Policy
+            </a>
+            <span className="text-[#5A72A0]">&bull;</span>
+            <a href="/terms" className="text-[#83B4FF] hover:underline font-semibold">
+              Terms of Service
+            </a>
+            <span className="text-[#5A72A0]">&bull;</span>
+            <a href="/.well-known/security.txt" className="text-[#83B4FF] hover:underline font-semibold">
+              Security Contact
+            </a>
+          </div>
           <div className="flex justify-center gap-2.5 mt-3.5 flex-wrap">
             <span className="px-3 py-1 rounded-md text-xs font-bold bg-[#FDFFE2] text-[#1A2130]">
               #FDFFE2

@@ -37,3 +37,7 @@ next-env.d.ts
 *.db
 *.db-journal
 .env*
+
+# Security audit report
+AUDIT.md
+

@@ -1,19 +1,31 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { getActiveUser } from "@/lib/auth-helper";
+import { getActiveUser, unauthorizedResponse } from "@/lib/auth-helper";
+import {
+  assertSameOrigin,
+  checkRateLimit,
+  getTrustedClientIp,
+  rateLimitExceededResponse,
+  safeServerError,
+  writeAuditLog,
+} from "@/lib/security";
+import {
+  savingsGoalCreateSchema,
+  savingsGoalUpdateSchema,
+  validationErrorResponse,
+} from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   try {
     const user = await getActiveUser(request);
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    if (!user) return unauthorizedResponse();
 
     const goals = await prisma.savingsGoal.findMany({
       where: { userId: user.id },
       orderBy: { createdAt: "desc" },
+      take: 100,
     });
 
     const totalTarget = goals.reduce((sum, g) => sum + g.targetAmount, 0);
@@ -23,162 +35,194 @@ export async function GET(request: NextRequest) {
       goals,
       totalTarget,
       totalSaved,
-      overallProgress: totalTarget > 0 ? Math.round((totalSaved / totalTarget) * 100) : 0,
+      overallProgress:
+        totalTarget > 0 ? Math.round((totalSaved / totalTarget) * 100) : 0,
     });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return safeServerError("GET /api/savings-goals", error);
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
+    const csrfError = assertSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const user = await getActiveUser(request);
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!user) return unauthorizedResponse();
+
+    const ip = getTrustedClientIp(request);
+    const limit = await checkRateLimit({
+      key: `goals:post:${user.id}`,
+      limit: 60,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (!limit.allowed) {
+      return rateLimitExceededResponse(limit.retryAfterSeconds);
     }
 
-    const body = await request.json();
-    const {
-      name,
-      targetAmount,
-      currentAmount = 0,
-      deadline,
-      category = "OTHER",
-      icon = "Target",
-      color = "#83B4FF",
-    } = body;
-
-    const parsedTarget = parseFloat(targetAmount);
-    if (!name || isNaN(parsedTarget) || parsedTarget <= 0) {
-      return NextResponse.json({ error: "Valid name and target amount are required." }, { status: 400 });
+    const rawBody = await request.json().catch(() => null);
+    const parsed = savingsGoalCreateSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return validationErrorResponse(parsed.error);
     }
+
+    const { name, targetAmount, currentAmount, deadline, category, icon, color } =
+      parsed.data;
 
     const goal = await prisma.savingsGoal.create({
       data: {
         userId: user.id,
-        name: name.trim(),
-        targetAmount: parsedTarget,
-        currentAmount: parseFloat(currentAmount) || 0,
+        name,
+        targetAmount,
+        currentAmount,
         deadline: deadline ? new Date(deadline) : null,
         category,
         icon,
         color,
-        status: "IN_PROGRESS",
+        status: currentAmount >= targetAmount ? "COMPLETED" : "IN_PROGRESS",
       },
     });
 
+    await writeAuditLog({
+      userId: user.id,
+      action: "CREATE_SAVINGS_GOAL",
+      entityType: "SavingsGoal",
+      entityId: goal.id,
+      ipAddress: ip,
+    });
+
     return NextResponse.json({ success: true, goal });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return safeServerError("POST /api/savings-goals", error);
   }
 }
 
 export async function PUT(request: NextRequest) {
   try {
+    const csrfError = assertSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const user = await getActiveUser(request);
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!user) return unauthorizedResponse();
+
+    const ip = getTrustedClientIp(request);
+    const rawBody = await request.json().catch(() => null);
+    const parsed = savingsGoalUpdateSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return validationErrorResponse(parsed.error);
     }
 
-    const body = await request.json();
-    const { id, addAmount, name, targetAmount, currentAmount, category, deadline } = body;
+    const { id, addAmount, name, targetAmount, currentAmount, category, deadline } =
+      parsed.data;
 
-    if (!id) {
-      return NextResponse.json({ error: "Goal ID required." }, { status: 400 });
-    }
+    const updatedGoal = await prisma.$transaction(async (tx) => {
+      const goal = await tx.savingsGoal.findFirst({
+        where: { id, userId: user.id },
+      });
+      if (!goal) return null;
 
-    const goal = await prisma.savingsGoal.findFirst({
-      where: { id, userId: user.id },
+      // Mode A: Atomic fund deposit (prevents lost-update races — Check 5.6)
+      if (addAmount !== undefined) {
+        const incremented = await tx.savingsGoal.update({
+          where: { id: goal.id },
+          data: { currentAmount: { increment: addAmount } },
+        });
+        const isCompleted = incremented.currentAmount >= incremented.targetAmount;
+        const finalGoal =
+          isCompleted && incremented.status !== "COMPLETED"
+            ? await tx.savingsGoal.update({
+                where: { id: goal.id },
+                data: { status: "COMPLETED" },
+              })
+            : incremented;
+
+        if (isCompleted && goal.status !== "COMPLETED") {
+          await tx.notification.create({
+            data: {
+              userId: user.id,
+              title: `Goal Achieved: ${goal.name}!`,
+              message: `Congratulations! You've hit your target of ₹${goal.targetAmount.toLocaleString("en-IN")}.`,
+              type: "SAVINGS_ACHIEVEMENT",
+              priority: "HIGH",
+            },
+          });
+        }
+        return finalGoal;
+      }
+
+      // Mode B: Edit metadata
+      const nextTarget = targetAmount ?? goal.targetAmount;
+      const nextCurrent = currentAmount ?? goal.currentAmount;
+
+      return tx.savingsGoal.update({
+        where: { id: goal.id },
+        data: {
+          name: name ?? goal.name,
+          targetAmount: nextTarget,
+          currentAmount: nextCurrent,
+          category: category ?? goal.category,
+          deadline:
+            deadline !== undefined
+              ? deadline
+                ? new Date(deadline)
+                : null
+              : goal.deadline,
+          status: nextCurrent >= nextTarget ? "COMPLETED" : "IN_PROGRESS",
+        },
+      });
     });
-    if (!goal) {
+
+    if (!updatedGoal) {
       return NextResponse.json({ error: "Goal not found." }, { status: 404 });
     }
 
-    // Mode A: Quick deposit funds
-    if (addAmount !== undefined) {
-      const parsedAdd = parseFloat(addAmount);
-      if (isNaN(parsedAdd) || parsedAdd <= 0) {
-        return NextResponse.json({ error: "Invalid amount to add." }, { status: 400 });
-      }
-
-      const newAmount = goal.currentAmount + parsedAdd;
-      const isCompleted = newAmount >= goal.targetAmount;
-
-      const updated = await prisma.savingsGoal.update({
-        where: { id: goal.id },
-        data: {
-          currentAmount: newAmount,
-          status: isCompleted ? "COMPLETED" : "IN_PROGRESS",
-        },
-      });
-
-      if (isCompleted && goal.status !== "COMPLETED") {
-        await prisma.notification.create({
-          data: {
-            userId: user.id,
-            title: `Goal Achieved: ${goal.name}! 🎉`,
-            message: `Congratulations! You've hit your target of ₹${goal.targetAmount.toLocaleString("en-IN")}.`,
-            type: "SAVINGS_ACHIEVEMENT",
-            priority: "HIGH",
-          },
-        });
-      }
-
-      return NextResponse.json({ success: true, goal: updated });
-    }
-
-    // Mode B: Edit goal metadata
-    const nextTarget =
-      targetAmount !== undefined ? parseFloat(targetAmount) : goal.targetAmount;
-    const nextCurrent =
-      currentAmount !== undefined ? parseFloat(currentAmount) : goal.currentAmount;
-
-    if (isNaN(nextTarget) || nextTarget <= 0 || isNaN(nextCurrent) || nextCurrent < 0) {
-      return NextResponse.json({ error: "Invalid goal amounts." }, { status: 400 });
-    }
-
-    const updated = await prisma.savingsGoal.update({
-      where: { id: goal.id },
-      data: {
-        name: name !== undefined && name.trim() ? name.trim() : goal.name,
-        targetAmount: nextTarget,
-        currentAmount: nextCurrent,
-        category: category || goal.category,
-        deadline:
-          deadline !== undefined ? (deadline ? new Date(deadline) : null) : goal.deadline,
-        status: nextCurrent >= nextTarget ? "COMPLETED" : "IN_PROGRESS",
-      },
+    await writeAuditLog({
+      userId: user.id,
+      action: "UPDATE_SAVINGS_GOAL",
+      entityType: "SavingsGoal",
+      entityId: updatedGoal.id,
+      ipAddress: ip,
     });
 
-    return NextResponse.json({ success: true, goal: updated });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ success: true, goal: updatedGoal });
+  } catch (error) {
+    return safeServerError("PUT /api/savings-goals", error);
   }
 }
 
 export async function DELETE(request: NextRequest) {
   try {
-    const user = await getActiveUser(request);
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const csrfError = assertSameOrigin(request);
+    if (csrfError) return csrfError;
 
+    const user = await getActiveUser(request);
+    if (!user) return unauthorizedResponse();
+
+    const ip = getTrustedClientIp(request);
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
-    if (!id) {
-      return NextResponse.json({ error: "Goal ID required." }, { status: 400 });
+    if (!id || !/^[0-9a-f-]{36}$/i.test(id)) {
+      return NextResponse.json({ error: "Valid goal ID required." }, { status: 400 });
     }
 
-    const existing = await prisma.savingsGoal.findFirst({
+    const result = await prisma.savingsGoal.deleteMany({
       where: { id, userId: user.id },
     });
-    if (!existing) {
+    if (result.count === 0) {
       return NextResponse.json({ error: "Goal not found." }, { status: 404 });
     }
 
-    await prisma.savingsGoal.delete({ where: { id: existing.id } });
+    await writeAuditLog({
+      userId: user.id,
+      action: "DELETE_SAVINGS_GOAL",
+      entityType: "SavingsGoal",
+      entityId: id,
+      ipAddress: ip,
+    });
+
     return NextResponse.json({ success: true });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return safeServerError("DELETE /api/savings-goals", error);
   }
 }

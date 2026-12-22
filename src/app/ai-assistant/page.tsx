@@ -44,12 +44,17 @@ export default function AIAssistantPage() {
   const [affordResult, setAffordResult] = useState<any>(null);
   const [evaluating, setEvaluating] = useState(false);
   const [activeEngine, setActiveEngine] = useState<"gemini-2.5-flash" | "deterministic">("deterministic");
+  const [geminiConfigured, setGeminiConfigured] = useState(false);
+  const [aiConsentGiven, setAiConsentGiven] = useState(false);
+  const [enablingAi, setEnablingAi] = useState(false);
 
   useEffect(() => {
     fetch("/api/ai/chat")
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data?.activeEngine) setActiveEngine(data.activeEngine);
+        if (typeof data?.geminiConfigured === "boolean") setGeminiConfigured(data.geminiConfigured);
+        if (typeof data?.aiConsentGiven === "boolean") setAiConsentGiven(data.aiConsentGiven);
       })
       .catch(() => {});
     setMessages([
@@ -116,12 +121,15 @@ You can ask me questions about your spending, test if you can afford upcoming pu
           },
         ]);
       } else {
+        const errData = await res.json().catch(() => ({}));
         setMessages((prev) => [
           ...prev,
           {
             id: (Date.now() + 1).toString(),
             role: "assistant",
-            content: "I encountered an error accessing your financial data. Please try again.",
+            content:
+              errData.error ||
+              "I encountered an error accessing your financial data. Please try again.",
           },
         ]);
       }
@@ -162,6 +170,23 @@ You can ask me questions about your spending, test if you can afford upcoming pu
     }
   };
 
+  const handleEnableGeminiConsent = async () => {
+    setEnablingAi(true);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ aiConsentGiven: true }),
+      });
+      if (res.ok) {
+        setAiConsentGiven(true);
+        if (geminiConfigured) setActiveEngine("gemini-2.5-flash");
+      }
+    } finally {
+      setEnablingAi(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Page Title */}
@@ -180,6 +205,30 @@ You can ask me questions about your spending, test if you can afford upcoming pu
           <span>Grounded in Deterministic Data</span>
         </div>
       </div>
+
+      {/* Explicit Opt-In Banner for External Gemini AI (Audit Check 12.2) */}
+      {geminiConfigured && !aiConsentGiven && (
+        <div className="ns-shell p-4 flex flex-wrap items-center justify-between gap-3 text-xs border border-[var(--badge-border)]">
+          <div className="space-y-0.5 max-w-2xl">
+            <div className="font-bold text-ink">
+              Running in Local Deterministic Mode (Zero External AI Data Sharing)
+            </div>
+            <p className="text-[11px] text-ink-muted">
+              To unlock conversational Gemini 2.5 Flash reasoning using anonymized category totals
+              only (zero PII or raw transactions), opt in below. You can turn this off anytime in
+              Settings.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleEnableGeminiConsent}
+            disabled={enablingAi}
+            className="ns-btn-primary px-4 py-2 text-xs shrink-0 disabled:opacity-50"
+          >
+            {enablingAi ? "Enabling..." : "Enable Gemini AI (Anonymized Aggregates)"}
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
         {/* Left Column: Affordability Check & Suggested Queries */}

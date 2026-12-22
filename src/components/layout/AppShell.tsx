@@ -16,6 +16,8 @@ const AUTH_PATHS = [
   "/verify-email",
 ];
 
+const LEGAL_PATHS = ["/privacy", "/terms"];
+
 interface AppShellProps {
   initialAuthenticated: boolean;
   children: React.ReactNode;
@@ -76,20 +78,26 @@ export default function AppShell({ initialAuthenticated, children }: AppShellPro
   const isAuthPage = AUTH_PATHS.some(
     (p) => pathname === p || pathname.startsWith(`${p}/`)
   );
+  const isPublicLegal =
+    !initialAuthenticated &&
+    LEGAL_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+  const hideWorkspaceChrome = isAuthPage || isPublicLegal;
 
   return (
     <MotionShellProvider
       showAppAmbient={!isPublicLanding}
-      defaultTransition={isPublicLanding || isAuthPage ? "curtain" : "content"}
+      defaultTransition={isPublicLanding || hideWorkspaceChrome ? "curtain" : "content"}
     >
       {isPublicLanding ? (
         <>{children}</>
       ) : (
         <div className="flex min-h-screen flex-col">
-          <Navbar />
+          <Navbar authenticated={initialAuthenticated} />
           <div className="flex flex-1">
-            <Sidebar />
-            <WorkspaceMain showContentWipe={!isAuthPage}>{children}</WorkspaceMain>
+            <Sidebar authenticated={initialAuthenticated} />
+            <WorkspaceMain showContentWipe={!hideWorkspaceChrome}>
+              {children}
+            </WorkspaceMain>
           </div>
         </div>
       )}

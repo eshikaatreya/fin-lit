@@ -7,7 +7,17 @@ const PUBLIC_PATHS = [
   "/forgot-password",
   "/reset-password",
   "/verify-email",
+  "/privacy",
+  "/terms",
+  "/.well-known",
 ];
+
+function isProductionEnv(): boolean {
+  return (
+    process.env.VERCEL_ENV === "production" ||
+    (process.env.NODE_ENV === "production" && !process.env.VERCEL_ENV)
+  );
+}
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -20,6 +30,15 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // Block internal/educational security lab route in production (Audit Check 3.6)
+  if (
+    (pathname === "/security-lab" || pathname.startsWith("/security-lab/")) &&
+    isProductionEnv() &&
+    process.env.ENABLE_DEMO_TOOLS !== "true"
+  ) {
+    return NextResponse.redirect(new URL("/", request.url));
+  }
+
   const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
   const session = token ? await verifySessionToken(token) : null;
   const isPublic =
@@ -28,7 +47,7 @@ export async function middleware(request: NextRequest) {
 
   if (!session && !isPublic) {
     const loginUrl = new URL("/login", request.url);
-    if (pathname !== "/") {
+    if (pathname !== "/" && pathname.startsWith("/") && !pathname.startsWith("//")) {
       loginUrl.searchParams.set("next", pathname);
     }
     return NextResponse.redirect(loginUrl);

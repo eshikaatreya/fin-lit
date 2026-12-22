@@ -1,7 +1,13 @@
 // Fin-Lit Bank & UPI Statement Importer
-// Spec Section 5 - CSV Statement Parsing with Idempotency Key Deduplication
+// Spec Section 5 & Audit Checks 4.2, 5.2, 5.3, 11.2:
+// SHA-256 idempotency deduplication, formula-injection neutralization, strict bounds & date checks.
 
+import crypto from "crypto";
 import { predictTransactionCategory } from "../ai/categorizer";
+import { neutralizeCsvCell } from "../security";
+
+export const MAX_CSV_BYTES = 512_000; // 512 KB
+export const MAX_CSV_ROWS = 2_000;
 
 export interface ParsedStatementRow {
   date: Date;
@@ -22,32 +28,39 @@ export interface StatementImportResult {
   errors: string[];
 }
 
-// Simple fast string hash for deterministic idempotency
-function generateIdempotencyKey(
+/**
+ * Cryptographic SHA-256 deterministic idempotency key (Check 4.2 & 11.3).
+ */
+export function generateIdempotencyKey(
   userId: string,
   dateStr: string,
   amount: number,
   merchant: string,
   ref: string = ""
 ): string {
-  const raw = `${userId}_${dateStr}_${amount}_${merchant.toLowerCase().trim()}_${ref.trim()}`;
-  let hash = 0;
-  for (let i = 0; i < raw.length; i++) {
-    const char = raw.charCodeAt(i);
-    hash = (hash << 5) - hash + char;
-    hash |= 0; // Convert to 32bit integer
-  }
-  return `tx_${Math.abs(hash).toString(16)}`;
+  const normalizedAmount = Number.isFinite(amount) ? amount.toFixed(2) : "0.00";
+  const raw = `${userId}|${dateStr}|${normalizedAmount}|${merchant.toLowerCase().trim()}|${ref.trim()}`;
+  const digest = crypto.createHash("sha256").update(raw).digest("hex").slice(0, 32);
+  return `tx_${digest}`;
 }
 
 /**
- * Parses raw CSV string into normalized transaction records with Indian banking header heuristics
+ * Parses raw CSV string into normalized transaction records with Indian banking header heuristics.
  */
 export function parseBankStatementCSV(
   csvContent: string,
   userId: string,
   existingIdempotencyKeys: Set<string> = new Set()
 ): StatementImportResult {
+  if (typeof csvContent !== "string" || Buffer.byteLength(csvContent, "utf8") > MAX_CSV_BYTES) {
+    return {
+      totalRows: 0,
+      validRows: [],
+      duplicatesCount: 0,
+      errors: ["CSV file exceeds the 512 KB maximum size limit."],
+    };
+  }
+
   const lines = csvContent
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -59,6 +72,15 @@ export function parseBankStatementCSV(
       validRows: [],
       duplicatesCount: 0,
       errors: ["CSV file is empty or does not contain header and data rows."],
+    };
+  }
+
+  if (lines.length - 1 > MAX_CSV_ROWS) {
+    return {
+      totalRows: lines.length - 1,
+      validRows: [],
+      duplicatesCount: 0,
+      errors: [`CSV exceeds the maximum limit of ${MAX_CSV_ROWS} rows per import.`],
     };
   }
 
@@ -75,13 +97,21 @@ export function parseBankStatementCSV(
   let refIdx = -1;
 
   headers.forEach((h, idx) => {
-    if (h.includes("date") || h.includes("txn_date") || h.includes("valuedate")) dateIdx = idx;
-    else if (h.includes("narration") || h.includes("description") || h.includes("particular") || h.includes("merchant") || h.includes("remark")) descIdx = idx;
+    if (h.includes("date") || h.includes("txndate") || h.includes("valuedate")) dateIdx = idx;
+    else if (
+      h.includes("narration") ||
+      h.includes("description") ||
+      h.includes("particular") ||
+      h.includes("merchant") ||
+      h.includes("remark")
+    )
+      descIdx = idx;
     else if (h.includes("debit") || h.includes("withdrawal") || h.includes("dr")) debitIdx = idx;
     else if (h.includes("credit") || h.includes("deposit") || h.includes("cr")) creditIdx = idx;
     else if (h.includes("amount") || h.includes("txnamount")) amountIdx = idx;
     else if (h.includes("type")) typeIdx = idx;
-    else if (h.includes("ref") || h.includes("utr") || h.includes("cheque") || h.includes("rrn")) refIdx = idx;
+    else if (h.includes("ref") || h.includes("utr") || h.includes("cheque") || h.includes("rrn"))
+      refIdx = idx;
   });
 
   if (dateIdx === -1 || (descIdx === -1 && amountIdx === -1)) {
@@ -89,7 +119,9 @@ export function parseBankStatementCSV(
       totalRows: 0,
       validRows: [],
       duplicatesCount: 0,
-      errors: ["Unable to auto-detect required columns ('Date', 'Description/Particulars', 'Amount/Debit/Credit')."],
+      errors: [
+        "Unable to auto-detect required columns ('Date', 'Description/Particulars', 'Amount/Debit/Credit').",
+      ],
     };
   }
 
@@ -100,15 +132,23 @@ export function parseBankStatementCSV(
   // 2. Parse data rows
   for (let i = 1; i < lines.length; i++) {
     const rawLine = lines[i];
-    // Simple CSV splitter handling quoted cells
-    const cols = rawLine.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/).map((c) => c.replace(/^"|"$/g, "").trim());
+    const cols = rawLine
+      .split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/)
+      .map((c) => c.replace(/^"|"$/g, "").trim());
 
     if (cols.length <= Math.max(dateIdx, descIdx)) continue;
 
     try {
       const rawDate = cols[dateIdx];
       const parsedDate = new Date(rawDate);
-      const validDate = isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
+      if (
+        Number.isNaN(parsedDate.getTime()) ||
+        parsedDate.getFullYear() < 1990 ||
+        parsedDate.getFullYear() > 2100
+      ) {
+        errors.push(`Row ${i + 1}: Invalid transaction date skipped.`);
+        continue;
+      }
 
       const rawDesc = descIdx !== -1 ? cols[descIdx] || "UPI Transaction" : "Transaction";
       const rawRef = refIdx !== -1 ? cols[refIdx] || "" : "";
@@ -120,31 +160,31 @@ export function parseBankStatementCSV(
         const debitVal = parseFloat(cols[debitIdx]?.replace(/,/g, "") || "0");
         const creditVal = parseFloat(cols[creditIdx]?.replace(/,/g, "") || "0");
 
-        if (creditVal > 0) {
+        if (Number.isFinite(creditVal) && creditVal > 0) {
           amount = creditVal;
           type = "INCOME";
-        } else if (debitVal > 0) {
+        } else if (Number.isFinite(debitVal) && debitVal > 0) {
           amount = debitVal;
           type = "EXPENSE";
         }
       } else if (amountIdx !== -1) {
         const amtVal = parseFloat(cols[amountIdx]?.replace(/,/g, "") || "0");
+        if (!Number.isFinite(amtVal)) continue;
         if (amtVal < 0) {
           amount = Math.abs(amtVal);
           type = "EXPENSE";
         } else {
           amount = amtVal;
           if (typeIdx !== -1) {
-            const rawType = cols[typeIdx].toLowerCase();
+            const rawType = (cols[typeIdx] || "").toLowerCase();
             type = rawType.includes("cr") || rawType.includes("income") ? "INCOME" : "EXPENSE";
           }
         }
       }
 
-      if (amount <= 0 || isNaN(amount)) continue;
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 1_000_000_000) continue;
 
       // Clean merchant name from UPI narration
-      // e.g. "UPI/SWIGGY/4128912/Pay" -> "Swiggy"
       let merchant = rawDesc;
       if (rawDesc.toUpperCase().includes("UPI/")) {
         const parts = rawDesc.split("/");
@@ -155,39 +195,43 @@ export function parseBankStatementCSV(
         merchant = rawDesc.replace(/pos-/i, "").trim();
       }
 
+      // Neutralize formula-injection prefixes (=, +, -, @, tab, CR) and clamp lengths
+      const safeMerchant = neutralizeCsvCell(merchant).slice(0, 120) || "UPI Transaction";
+      const safeDesc = neutralizeCsvCell(rawDesc).slice(0, 300);
+      const safeRef = rawRef
+        ? neutralizeCsvCell(rawRef).slice(0, 80)
+        : `UPI/${crypto.randomInt(100_000_000_000, 999_999_999_999)}/CR`;
+
       const idempotencyKey = generateIdempotencyKey(
         userId,
-        validDate.toISOString().slice(0, 10),
+        parsedDate.toISOString().slice(0, 10),
         amount,
-        merchant,
+        safeMerchant,
         rawRef
       );
 
-      // Duplicate check
       if (existingIdempotencyKeys.has(idempotencyKey)) {
         duplicatesCount++;
         continue;
       }
 
-      // Auto-categorize
-      const catPrediction = predictTransactionCategory(merchant, rawDesc, amount);
+      const catPrediction = predictTransactionCategory(safeMerchant, safeDesc, amount);
 
       validRows.push({
-        date: validDate,
-        merchant,
-        description: rawDesc,
+        date: parsedDate,
+        merchant: safeMerchant,
+        description: safeDesc,
         amount,
         type,
-        referenceId: rawRef || `UPI/${Math.floor(100000000000 + Math.random() * 900000000000)}/CR`,
+        referenceId: safeRef,
         paymentMethod: "UPI",
         suggestedCategory: catPrediction.suggestedCategory,
         idempotencyKey,
       });
 
-      // Track to avoid duplicates inside the same file
       existingIdempotencyKeys.add(idempotencyKey);
-    } catch (err: any) {
-      errors.push(`Row ${i + 1}: ${err.message}`);
+    } catch {
+      errors.push(`Row ${i + 1}: Malformed CSV row skipped.`);
     }
   }
 

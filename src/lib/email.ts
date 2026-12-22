@@ -1,5 +1,10 @@
+// Fin-Lit Transactional Email Helper
+// Check 2.3, 5.5, R2.2, 1.4: Strict origin allowlist (never trusts spoofable Host/X-Forwarded-Host),
+// sanitized error logging, and AbortController timeout.
+
 import crypto from "crypto";
 import { NextRequest } from "next/server";
+import { getAllowedOrigins, isLocalDevOnly } from "./security";
 
 export function generateAuthToken(): { rawToken: string; tokenHash: string } {
   const rawToken = crypto.randomBytes(32).toString("hex");
@@ -11,28 +16,44 @@ export function hashAuthToken(rawToken: string): string {
   return crypto.createHash("sha256").update(rawToken).digest("hex");
 }
 
-export function getAppBaseUrl(request?: NextRequest): string {
-  if (process.env.APP_URL) {
-    return process.env.APP_URL.replace(/\/+$/, "");
+/**
+ * Returns the canonical trusted application base URL.
+ * NEVER trusts client-controlled Host, X-Forwarded-Host, or X-Forwarded-Proto headers.
+ */
+export function getAppBaseUrl(_request?: NextRequest): string {
+  const configured = process.env.APP_URL?.trim();
+  if (configured) {
+    try {
+      const parsed = new URL(configured);
+      if (parsed.protocol === "https:" || (isLocalDevOnly() && parsed.protocol === "http:")) {
+        return parsed.origin;
+      }
+    } catch {
+      // fall through to verified platform URL
+    }
   }
-  if (request) {
-    const proto = request.headers.get("x-forwarded-proto") || "https";
-    const host =
-      request.headers.get("x-forwarded-host") ||
-      request.headers.get("host") ||
-      "localhost:3000";
-    return `${proto}://${host}`;
+
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+    const prodOrigin = `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL.replace(/^https?:\/\//, "").replace(/\/+$/, "")}`;
+    if (getAllowedOrigins().has(prodOrigin.toLowerCase())) {
+      return prodOrigin;
+    }
   }
+
   if (process.env.VERCEL_URL) {
-    return `https://${process.env.VERCEL_URL}`;
+    return `https://${process.env.VERCEL_URL.replace(/^https?:\/\//, "").replace(/\/+$/, "")}`;
   }
+
+  if (process.env.NODE_ENV === "production") {
+    return "https://fin-lit-three.vercel.app";
+  }
+
   return "http://localhost:3000";
 }
 
 export interface EmailDispatchResult {
   delivered: boolean;
   provider: "resend" | "preview";
-  error?: string;
 }
 
 export async function sendTransactionalEmail(params: {
@@ -49,6 +70,8 @@ export async function sendTransactionalEmail(params: {
     return { delivered: false, provider: "preview" };
   }
 
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10_000);
   try {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
@@ -63,21 +86,20 @@ export async function sendTransactionalEmail(params: {
         html: params.html,
         text: params.text,
       }),
+      signal: controller.signal,
     });
 
     if (!res.ok) {
-      const errText = await res.text();
-      console.error("Resend email delivery failed:", errText);
-      return { delivered: false, provider: "preview", error: errText };
+      // Sanitized logging: log HTTP status code only, never raw provider body/secrets
+      console.error(`Resend email delivery failed (HTTP ${res.status})`);
+      return { delivered: false, provider: "preview" };
     }
 
     return { delivered: true, provider: "resend" };
   } catch (err: any) {
-    console.error("Email dispatch error:", err);
-    return {
-      delivered: false,
-      provider: "preview",
-      error: err?.message || "Email dispatch failed",
-    };
+    console.error("Email dispatch error:", err?.name || "FETCH_FAILED");
+    return { delivered: false, provider: "preview" };
+  } finally {
+    clearTimeout(timeout);
   }
 }

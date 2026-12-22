@@ -29,11 +29,23 @@ export default function TransactionsPage() {
   const [importResult, setImportResult] = useState<any>(null);
   const [simulating, setSimulating] = useState(false);
 
+  const showSimulateButton =
+    process.env.NODE_ENV !== "production" ||
+    process.env.NEXT_PUBLIC_ENABLE_DEMO_TOOLS === "true";
+
   useEffect(() => {
-    fetchTransactions();
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      fetchTransactions(controller.signal);
+    }, search ? 250 : 0);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [search, selectedCategory, selectedMethod, selectedType]);
 
-  const fetchTransactions = async () => {
+  const fetchTransactions = async (signal?: AbortSignal) => {
     try {
       setLoading(true);
       const params = new URLSearchParams();
@@ -42,14 +54,16 @@ export default function TransactionsPage() {
       if (selectedMethod !== "ALL") params.set("paymentMethod", selectedMethod);
       if (selectedType !== "ALL") params.set("type", selectedType);
 
-      const res = await fetch(`/api/transactions?${params.toString()}`);
+      const res = await fetch(`/api/transactions?${params.toString()}`, { signal });
       if (res.ok) {
         const json = await res.json();
         setTransactions(json.transactions || []);
         setTotalCount(json.totalCount || 0);
       }
-    } catch (e) {
-      console.error(e);
+    } catch (e: any) {
+      if (e?.name !== "AbortError") {
+        console.error(e);
+      }
     } finally {
       setLoading(false);
     }
@@ -120,15 +134,17 @@ export default function TransactionsPage() {
 
         {/* Action Buttons */}
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            onClick={handleSimulateUPI}
-            disabled={simulating}
-            className="ns-btn-secondary px-3.5 py-2 text-xs flex items-center space-x-1.5"
-            title="Simulate incoming UPI transaction"
-          >
-            <Zap className="w-3.5 h-3.5 text-accent-major" />
-            <span>{simulating ? "Receiving UPI..." : "Simulate UPI"}</span>
-          </button>
+          {showSimulateButton && (
+            <button
+              onClick={handleSimulateUPI}
+              disabled={simulating}
+              className="ns-btn-secondary px-3.5 py-2 text-xs flex items-center space-x-1.5"
+              title="Simulate incoming UPI transaction (local dev)"
+            >
+              <Zap className="w-3.5 h-3.5 text-accent-major" />
+              <span>{simulating ? "Receiving UPI..." : "Simulate UPI"}</span>
+            </button>
+          )}
 
           <button
             onClick={() => setIsImportModalOpen(true)}

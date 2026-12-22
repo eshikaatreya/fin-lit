@@ -1,7 +1,26 @@
-// Fin-Lit Database Seeder - Creates Realistic Indian Financial Personas
-// Run with: node scripts/seed.mjs
+// Fin-Lit Local-Dev Database Seeder — Creates Realistic Indian Financial Personas
+// Run ONLY against local dev DB: node scripts/seed.mjs
 
+import crypto from "node:crypto";
 import { PrismaClient } from "@prisma/client";
+
+const dbUrl = process.env.DATABASE_URL || "";
+const isLocalDb =
+  !dbUrl ||
+  dbUrl.includes("localhost") ||
+  dbUrl.includes("127.0.0.1") ||
+  dbUrl.startsWith("file:");
+
+if (
+  process.env.NODE_ENV === "production" ||
+  process.env.VERCEL_ENV === "production" ||
+  (!isLocalDb && !process.argv.includes("--allow-seed"))
+) {
+  console.error(
+    "REFUSED: scripts/seed.mjs wipes all tables and is restricted to local development databases. Pass --allow-seed only on a disposable non-production database."
+  );
+  process.exit(1);
+}
 
 const prisma = new PrismaClient();
 
@@ -277,7 +296,7 @@ async function main() {
         categoryId: catId,
         paymentMethod: "UPI",
         paymentSourceId: gpayAarav.id,
-        referenceId: `UPI/${Math.floor(100000000000 + Math.random() * 900000000000)}/CR`,
+        referenceId: `UPI/${crypto.randomInt(100000000000, 999999999999)}/CR`,
         status: "COMPLETED",
         aiSuggestedCategory: tx.cat,
         userConfirmedCategory: true,
@@ -494,7 +513,7 @@ async function main() {
         categoryId: catId,
         paymentMethod: "UPI",
         paymentSourceId: paytmPriya.id,
-        referenceId: `UPI/${Math.floor(100000000000 + Math.random() * 900000000000)}/CR`,
+        referenceId: `UPI/${crypto.randomInt(100000000000, 999999999999)}/CR`,
         status: "COMPLETED",
         aiSuggestedCategory: tx.cat,
         userConfirmedCategory: true,

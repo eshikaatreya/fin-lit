@@ -21,6 +21,12 @@ model User {
   financialExperience String?              // "BEGINNER" | "INTERMEDIATE" | "ADVANCED"
   onboardingCompleted Boolean              @default(false)
   emailVerified       Boolean              @default(false)
+  sessionVersion      Int                  @default(1)
+  failedLoginAttempts Int                  @default(0)
+  lockedUntil         DateTime?
+  twoFactorEnabled    Boolean              @default(false)
+  twoFactorSecretEnc  String?
+  twoFactorBackupHashes String?
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
 
@@ -78,7 +84,7 @@ model FinancialProfile {
   savingsPercentage    Float?   @default(20)
   financialHealthScore Int      @default(75) // 0-100 score computed deterministically
   riskTolerance        String   @default("MODERATE") // "CONSERVATIVE" | "MODERATE" | "AGGRESSIVE"
-  aiConsentGiven       Boolean  @default(true)
+  aiConsentGiven       Boolean  @default(false)
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 }
@@ -228,7 +234,7 @@ model Transaction {
   paymentSourceId       String?
   paymentSource         PaymentSource?       @relation(fields: [paymentSourceId], references: [id], onDelete: SetNull)
   referenceId           String?              // UPI transaction ref ID (e.g. "UPI/412891901234/CR")
-  idempotencyKey        String?              @unique
+  idempotencyKey        String?
   receiptUrl            String?
   isRecurring           Boolean              @default(false)
   status                String               @default("COMPLETED") // "COMPLETED" | "PENDING" | "REVERSED"
@@ -238,6 +244,7 @@ model Transaction {
   createdAt             DateTime             @default(now())
   updatedAt             DateTime             @updatedAt
 
+  @@unique([userId, idempotencyKey])
   @@index([userId, date])
   @@index([userId, categoryId])
 }
@@ -327,4 +334,13 @@ model AuditLog {
   details    String?
   ipAddress  String?
   createdAt  DateTime @default(now())
+}
+
+model RateLimitBucket {
+  key         String   @id
+  count       Int      @default(0)
+  windowStart DateTime @default(now())
+  expiresAt   DateTime
+
+  @@index([expiresAt])
 }

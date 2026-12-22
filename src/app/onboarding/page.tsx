@@ -68,6 +68,8 @@ export default function OnboardingPage() {
   const [budgetType, setBudgetType] = useState<"AI_RECOMMENDED" | "MANUAL">(
     "AI_RECOMMENDED"
   );
+  // Explicit opt-in default: false (Audit Check 12.2)
+  const [aiConsentGiven, setAiConsentGiven] = useState(false);
 
   const effectiveIncome =
     occupationType === "STUDENT"
@@ -127,6 +129,7 @@ export default function OnboardingPage() {
           })),
           commitments,
           budgetPreference: budgetType,
+          aiConsentGiven,
         }),
       });
 
@@ -651,6 +654,23 @@ export default function OnboardingPage() {
                   </div>
                 );
               })}
+            </div>
+
+            <div className="ns-card p-3.5 flex items-start space-x-2.5 text-xs">
+              <input
+                id="onboarding-ai-consent"
+                type="checkbox"
+                checked={aiConsentGiven}
+                onChange={(e) => setAiConsentGiven(e.target.checked)}
+                className="mt-0.5 w-4 h-4 accent-[var(--accent-major)] rounded shrink-0"
+              />
+              <label htmlFor="onboarding-ai-consent" className="text-ink-muted leading-relaxed">
+                <strong className="text-ink">
+                  Optional: Enable external Gemini AI financial assistant
+                </strong>{" "}
+                — sends anonymized category aggregates only (never your name, email, or raw
+                transactions). Leave unchecked to use 100% local deterministic intelligence.
+              </label>
             </div>
           </div>
         )}

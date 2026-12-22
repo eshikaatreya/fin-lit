@@ -1,27 +1,48 @@
+import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { getActiveUser } from "@/lib/auth-helper";
+import { getActiveUser, unauthorizedResponse } from "@/lib/auth-helper";
 import { predictTransactionCategory } from "@/lib/ai/categorizer";
 import { getCurrentMonthString } from "@/lib/constants";
+import {
+  assertSameOrigin,
+  checkRateLimit,
+  getTrustedClientIp,
+  rateLimitExceededResponse,
+  resolveOwnedCategory,
+  safeServerError,
+  writeAuditLog,
+} from "@/lib/security";
+import {
+  transactionCreateSchema,
+  transactionUpdateSchema,
+  validationErrorResponse,
+} from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   try {
     const user = await getActiveUser(request);
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    if (!user) return unauthorizedResponse();
 
     const { searchParams } = new URL(request.url);
-    const category = searchParams.get("category");
-    const paymentMethod = searchParams.get("paymentMethod");
-    const type = searchParams.get("type");
-    const search = searchParams.get("search");
-    const dateFrom = searchParams.get("dateFrom");
-    const dateTo = searchParams.get("dateTo");
-    const limit = parseInt(searchParams.get("limit") || "50");
-    const offset = parseInt(searchParams.get("offset") || "0");
+    const category = searchParams.get("category")?.slice(0, 80);
+    const paymentMethod = searchParams.get("paymentMethod")?.slice(0, 30);
+    const type = searchParams.get("type")?.slice(0, 20);
+    const search = searchParams.get("search")?.trim().slice(0, 120);
+    const dateFromRaw = searchParams.get("dateFrom");
+    const dateToRaw = searchParams.get("dateTo");
+
+    // Strict bounded pagination (Check 6.4 & 5.1)
+    const rawLimit = Number(searchParams.get("limit") || "50");
+    const rawOffset = Number(searchParams.get("offset") || "0");
+    const limit = Number.isFinite(rawLimit)
+      ? Math.min(100, Math.max(1, Math.trunc(rawLimit)))
+      : 50;
+    const offset = Number.isFinite(rawOffset)
+      ? Math.max(0, Math.trunc(rawOffset))
+      : 0;
 
     const where: any = { userId: user.id };
 
@@ -39,24 +60,40 @@ export async function GET(request: NextRequest) {
 
     if (search) {
       where.OR = [
-        { merchant: { contains: search } },
-        { description: { contains: search } },
-        { referenceId: { contains: search } },
+        { merchant: { contains: search, mode: "insensitive" } },
+        { description: { contains: search, mode: "insensitive" } },
+        { referenceId: { contains: search, mode: "insensitive" } },
       ];
     }
 
-    if (dateFrom || dateTo) {
+    if (dateFromRaw || dateToRaw) {
       where.date = {};
-      if (dateFrom) where.date.gte = new Date(dateFrom);
-      if (dateTo) where.date.lte = new Date(dateTo);
+      if (dateFromRaw) {
+        const dFrom = new Date(dateFromRaw);
+        if (Number.isNaN(dFrom.getTime())) {
+          return NextResponse.json({ error: "Invalid dateFrom parameter." }, { status: 400 });
+        }
+        where.date.gte = dFrom;
+      }
+      if (dateToRaw) {
+        const dTo = new Date(dateToRaw);
+        if (Number.isNaN(dTo.getTime())) {
+          return NextResponse.json({ error: "Invalid dateTo parameter." }, { status: 400 });
+        }
+        where.date.lte = dTo;
+      }
     }
 
     const [transactions, totalCount] = await Promise.all([
       prisma.transaction.findMany({
         where,
         include: {
-          category: true,
-          paymentSource: true,
+          category: {
+            select: { id: true, name: true, icon: true, color: true, type: true },
+          },
+          paymentSource: {
+            select: { id: true, name: true, type: true, provider: true },
+          },
         },
         orderBy: { date: "desc" },
         take: limit,
@@ -71,207 +108,303 @@ export async function GET(request: NextRequest) {
       limit,
       offset,
     });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return safeServerError("GET /api/transactions", error);
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
+    const csrfError = assertSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const user = await getActiveUser(request);
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!user) return unauthorizedResponse();
+
+    const ip = getTrustedClientIp(request);
+    const limit = await checkRateLimit({
+      key: `tx:post:${user.id}`,
+      limit: 120,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (!limit.allowed) {
+      return rateLimitExceededResponse(limit.retryAfterSeconds);
     }
 
-    const body = await request.json();
+    const rawBody = await request.json().catch(() => null);
+    const parsed = transactionCreateSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return validationErrorResponse(parsed.error);
+    }
+
     const {
-      amount,
-      type = "EXPENSE",
+      amount: parsedAmount,
+      type,
       merchant,
-      description = "",
+      description,
       categoryId: providedCategoryId,
-      paymentMethod = "UPI",
-      date = new Date().toISOString(),
-      notes = "",
-    } = body;
+      categoryName,
+      paymentMethod,
+      date,
+      notes,
+      isRecurring,
+      userConfirmedCategory,
+    } = parsed.data;
 
-    const parsedAmount = parseFloat(amount);
-    if (isNaN(parsedAmount) || parsedAmount <= 0) {
-      return NextResponse.json({ error: "Invalid amount. Must be greater than 0." }, { status: 400 });
-    }
+    const txDate = date ? new Date(date) : new Date();
 
-    if (!merchant || merchant.trim().length === 0) {
-      return NextResponse.json({ error: "Merchant / Recipient name is required." }, { status: 400 });
-    }
-
-    // 1. AI Categorization inference
-    let targetCategoryId = providedCategoryId;
+    // Verify category ownership strictly (IDOR Fix — Check 3.1)
+    let targetCategoryId: string | undefined;
     let aiSuggestedCat = "";
 
+    if (providedCategoryId) {
+      const ownedCat = await resolveOwnedCategory(providedCategoryId, user.id);
+      if (!ownedCat) {
+        return NextResponse.json(
+          { error: "Selected category not found." },
+          { status: 400 }
+        );
+      }
+      targetCategoryId = ownedCat.id;
+    } else if (categoryName) {
+      const namedCat = await prisma.transactionCategory.findFirst({
+        where: {
+          name: { equals: categoryName, mode: "insensitive" },
+          OR: [{ isSystemDefault: true }, { userId: user.id }],
+        },
+      });
+      if (namedCat) targetCategoryId = namedCat.id;
+    }
+
     if (!targetCategoryId) {
-      const prediction = predictTransactionCategory(merchant, description, parsedAmount);
+      const prediction = predictTransactionCategory(
+        merchant,
+        description || "",
+        parsedAmount
+      );
       aiSuggestedCat = prediction.suggestedCategory;
 
       const matchedCat = await prisma.transactionCategory.findFirst({
-        where: { name: prediction.suggestedCategory },
+        where: {
+          name: prediction.suggestedCategory,
+          OR: [{ isSystemDefault: true }, { userId: user.id }],
+        },
       });
       if (matchedCat) {
         targetCategoryId = matchedCat.id;
       }
     }
 
-    // Fallback if still no category
     if (!targetCategoryId) {
       const miscCat = await prisma.transactionCategory.findFirst({
-        where: { name: "Miscellaneous" },
+        where: {
+          name: "Miscellaneous",
+          OR: [{ isSystemDefault: true }, { userId: user.id }],
+        },
       });
       targetCategoryId = miscCat?.id;
     }
 
-    // 2. Create the transaction
-    const transaction = await prisma.transaction.create({
-      data: {
-        userId: user.id,
-        amount: parsedAmount,
-        type,
-        date: new Date(date),
-        merchant: merchant.trim(),
-        description: description.trim(),
-        categoryId: targetCategoryId,
-        paymentMethod,
-        referenceId: `UPI/${Math.floor(100000000000 + Math.random() * 900000000000)}/CR`,
-        status: "COMPLETED",
-        aiSuggestedCategory: aiSuggestedCat,
-        userConfirmedCategory: true,
-        notes,
-      },
-      include: {
-        category: true,
-      },
-    });
+    if (!targetCategoryId) {
+      return NextResponse.json(
+        { error: "No valid category available. Please create a category first." },
+        { status: 400 }
+      );
+    }
 
-    // 3. Update current month budget allocation spent amount if it's an EXPENSE
-    const currentMonth = getCurrentMonthString(new Date(date));
-    const budget = await prisma.budget.findUnique({
-      where: {
-        userId_month: {
+    const referenceId = `UPI/${crypto.randomInt(100_000_000_000, 999_999_999_999)}/CR`;
+    const currentMonth = getCurrentMonthString(txDate);
+
+    // Atomic transaction creation + budget spent increment (Check 5.6)
+    const transaction = await prisma.$transaction(async (tx) => {
+      const created = await tx.transaction.create({
+        data: {
           userId: user.id,
-          month: currentMonth,
+          amount: parsedAmount,
+          type,
+          date: txDate,
+          merchant,
+          description: description || "",
+          categoryId: targetCategoryId!,
+          paymentMethod,
+          referenceId,
+          status: "COMPLETED",
+          isRecurring: Boolean(isRecurring),
+          aiSuggestedCategory: aiSuggestedCat,
+          userConfirmedCategory: Boolean(userConfirmedCategory),
+          notes: notes || "",
         },
-      },
-      include: {
-        allocations: {
-          where: { categoryId: targetCategoryId },
+        include: {
+          category: {
+            select: { id: true, name: true, icon: true, color: true, type: true },
+          },
         },
-      },
-    });
+      });
 
-    if (budget && type === "EXPENSE") {
-      const allocation = budget.allocations[0];
-      if (allocation) {
-        const newSpent = allocation.spentAmount + parsedAmount;
-        await prisma.budgetAllocation.update({
-          where: { id: allocation.id },
-          data: { spentAmount: newSpent },
+      if (type === "EXPENSE") {
+        const budget = await tx.budget.findUnique({
+          where: {
+            userId_month: {
+              userId: user.id,
+              month: currentMonth,
+            },
+          },
+          include: {
+            allocations: {
+              where: { categoryId: targetCategoryId! },
+            },
+          },
         });
 
-        // Check if exceeded threshold
-        const thresholdLimit = (allocation.allocatedAmount * allocation.alertThreshold) / 100;
-        if (newSpent >= thresholdLimit) {
-          await prisma.notification.create({
-            data: {
-              userId: user.id,
-              title: `Budget Alert: ${transaction.category.name}`,
-              message: `You have spent ₹${Math.round(newSpent).toLocaleString("en-IN")} of your ₹${Math.round(allocation.allocatedAmount).toLocaleString("en-IN")} allocation.`,
-              type: "BUDGET_ALERT",
-              priority: newSpent > allocation.allocatedAmount ? "HIGH" : "MEDIUM",
-            },
+        if (budget) {
+          const allocation = budget.allocations[0];
+          if (allocation) {
+            const updatedAlloc = await tx.budgetAllocation.update({
+              where: { id: allocation.id },
+              data: { spentAmount: { increment: parsedAmount } },
+            });
+
+            const thresholdLimit =
+              (updatedAlloc.allocatedAmount * updatedAlloc.alertThreshold) / 100;
+            if (updatedAlloc.spentAmount >= thresholdLimit) {
+              await tx.notification.create({
+                data: {
+                  userId: user.id,
+                  title: `Budget Alert: ${created.category.name}`,
+                  message: `You have spent ₹${Math.round(updatedAlloc.spentAmount).toLocaleString("en-IN")} of your ₹${Math.round(updatedAlloc.allocatedAmount).toLocaleString("en-IN")} allocation.`,
+                  type: "BUDGET_ALERT",
+                  priority:
+                    updatedAlloc.spentAmount > updatedAlloc.allocatedAmount
+                      ? "HIGH"
+                      : "MEDIUM",
+                },
+              });
+            }
+          }
+
+          await tx.budget.update({
+            where: { id: budget.id },
+            data: { totalSpent: { increment: parsedAmount } },
           });
         }
       }
 
-      // Update total spent on budget
-      await prisma.budget.update({
-        where: { id: budget.id },
-        data: { totalSpent: budget.totalSpent + parsedAmount },
-      });
-    }
+      return created;
+    });
+
+    await writeAuditLog({
+      userId: user.id,
+      action: "CREATE_TRANSACTION",
+      entityType: "Transaction",
+      entityId: transaction.id,
+      details: { type, amount: parsedAmount },
+      ipAddress: ip,
+    });
 
     return NextResponse.json({ success: true, transaction });
-  } catch (error: any) {
-    console.error("Create transaction error:", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return safeServerError("POST /api/transactions", error);
   }
 }
 
 export async function DELETE(request: NextRequest) {
   try {
-    const user = await getActiveUser(request);
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const csrfError = assertSameOrigin(request);
+    if (csrfError) return csrfError;
 
+    const user = await getActiveUser(request);
+    if (!user) return unauthorizedResponse();
+
+    const ip = getTrustedClientIp(request);
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
 
-    if (!id) {
-      return NextResponse.json({ error: "Transaction ID required" }, { status: 400 });
+    if (!id || !/^[0-9a-f-]{36}$/i.test(id)) {
+      return NextResponse.json(
+        { error: "Valid transaction ID required." },
+        { status: 400 }
+      );
     }
 
-    const existing = await prisma.transaction.findFirst({
-      where: { id, userId: user.id },
-    });
-
-    if (!existing) {
-      return NextResponse.json({ error: "Transaction not found" }, { status: 404 });
-    }
-
-    await prisma.transaction.delete({ where: { id } });
-
-    // Decrement spent on allocation if found
-    const currentMonth = getCurrentMonthString(new Date(existing.date));
-    const budget = await prisma.budget.findUnique({
-      where: {
-        userId_month: {
-          userId: user.id,
-          month: currentMonth,
-        },
-      },
-      include: {
-        allocations: {
-          where: { categoryId: existing.categoryId },
-        },
-      },
-    });
-
-    if (budget && existing.type === "EXPENSE") {
-      const alloc = budget.allocations[0];
-      if (alloc) {
-        await prisma.budgetAllocation.update({
-          where: { id: alloc.id },
-          data: { spentAmount: Math.max(0, alloc.spentAmount - existing.amount) },
-        });
-      }
-      await prisma.budget.update({
-        where: { id: budget.id },
-        data: { totalSpent: Math.max(0, budget.totalSpent - existing.amount) },
+    const deleted = await prisma.$transaction(async (tx) => {
+      const existing = await tx.transaction.findFirst({
+        where: { id, userId: user.id },
       });
+      if (!existing) return null;
+
+      await tx.transaction.delete({ where: { id: existing.id } });
+
+      if (existing.type === "EXPENSE") {
+        const currentMonth = getCurrentMonthString(new Date(existing.date));
+        const budget = await tx.budget.findUnique({
+          where: {
+            userId_month: {
+              userId: user.id,
+              month: currentMonth,
+            },
+          },
+          include: {
+            allocations: {
+              where: { categoryId: existing.categoryId },
+            },
+          },
+        });
+
+        if (budget) {
+          const alloc = budget.allocations[0];
+          if (alloc) {
+            await tx.budgetAllocation.update({
+              where: { id: alloc.id },
+              data: { spentAmount: Math.max(0, alloc.spentAmount - existing.amount) },
+            });
+          }
+          await tx.budget.update({
+            where: { id: budget.id },
+            data: { totalSpent: Math.max(0, budget.totalSpent - existing.amount) },
+          });
+        }
+      }
+
+      return existing;
+    });
+
+    if (!deleted) {
+      return NextResponse.json(
+        { error: "Transaction not found." },
+        { status: 404 }
+      );
     }
+
+    await writeAuditLog({
+      userId: user.id,
+      action: "DELETE_TRANSACTION",
+      entityType: "Transaction",
+      entityId: deleted.id,
+      details: { amount: deleted.amount, type: deleted.type },
+      ipAddress: ip,
+    });
 
     return NextResponse.json({ success: true });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return safeServerError("DELETE /api/transactions", error);
   }
 }
 
 export async function PUT(request: NextRequest) {
   try {
+    const csrfError = assertSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const user = await getActiveUser(request);
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!user) return unauthorizedResponse();
+
+    const ip = getTrustedClientIp(request);
+    const rawBody = await request.json().catch(() => null);
+    const parsed = transactionUpdateSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return validationErrorResponse(parsed.error);
     }
 
-    const body = await request.json();
     const {
       id,
       amount,
@@ -283,31 +416,30 @@ export async function PUT(request: NextRequest) {
       paymentMethod,
       date,
       notes,
-    } = body;
-
-    if (!id) {
-      return NextResponse.json({ error: "Transaction ID is required." }, { status: 400 });
-    }
+    } = parsed.data;
 
     const existing = await prisma.transaction.findFirst({
       where: { id, userId: user.id },
     });
 
     if (!existing) {
-      return NextResponse.json({ error: "Transaction not found." }, { status: 404 });
+      return NextResponse.json(
+        { error: "Transaction not found." },
+        { status: 404 }
+      );
     }
 
-    const parsedAmount =
-      amount !== undefined ? parseFloat(amount) : existing.amount;
-    if (isNaN(parsedAmount) || parsedAmount <= 0) {
-      return NextResponse.json({ error: "Amount must be greater than zero." }, { status: 400 });
-    }
-
-    const nextType = type || existing.type;
-    const nextDate = date ? new Date(date) : existing.date;
-    let nextCategoryId = categoryId || existing.categoryId;
-
-    if (!categoryId && categoryName) {
+    let nextCategoryId = existing.categoryId;
+    if (categoryId) {
+      const ownedCat = await resolveOwnedCategory(categoryId, user.id);
+      if (!ownedCat) {
+        return NextResponse.json(
+          { error: "Selected category not found." },
+          { status: 400 }
+        );
+      }
+      nextCategoryId = ownedCat.id;
+    } else if (categoryName) {
       const cat = await prisma.transactionCategory.findFirst({
         where: {
           name: { equals: categoryName, mode: "insensitive" },
@@ -317,71 +449,92 @@ export async function PUT(request: NextRequest) {
       if (cat) nextCategoryId = cat.id;
     }
 
-    // 1. Roll back old expense impact from old budget month/category
-    if (existing.type === "EXPENSE") {
-      const oldMonth = getCurrentMonthString(new Date(existing.date));
-      const oldBudget = await prisma.budget.findUnique({
-        where: { userId_month: { userId: user.id, month: oldMonth } },
-        include: { allocations: { where: { categoryId: existing.categoryId } } },
-      });
-      if (oldBudget) {
-        if (oldBudget.allocations[0]) {
-          await prisma.budgetAllocation.update({
-            where: { id: oldBudget.allocations[0].id },
-            data: {
-              spentAmount: Math.max(0, oldBudget.allocations[0].spentAmount - existing.amount),
-            },
+    const parsedAmount = amount ?? existing.amount;
+    const nextType = type || existing.type;
+    const nextDate = date ? new Date(date) : existing.date;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      if (existing.type === "EXPENSE") {
+        const oldMonth = getCurrentMonthString(new Date(existing.date));
+        const oldBudget = await tx.budget.findUnique({
+          where: { userId_month: { userId: user.id, month: oldMonth } },
+          include: { allocations: { where: { categoryId: existing.categoryId } } },
+        });
+        if (oldBudget) {
+          if (oldBudget.allocations[0]) {
+            await tx.budgetAllocation.update({
+              where: { id: oldBudget.allocations[0].id },
+              data: {
+                spentAmount: Math.max(
+                  0,
+                  oldBudget.allocations[0].spentAmount - existing.amount
+                ),
+              },
+            });
+          }
+          await tx.budget.update({
+            where: { id: oldBudget.id },
+            data: { totalSpent: Math.max(0, oldBudget.totalSpent - existing.amount) },
           });
         }
-        await prisma.budget.update({
-          where: { id: oldBudget.id },
-          data: { totalSpent: Math.max(0, oldBudget.totalSpent - existing.amount) },
-        });
       }
-    }
 
-    // 2. Update the transaction record
-    const updated = await prisma.transaction.update({
-      where: { id: existing.id },
-      data: {
-        amount: parsedAmount,
-        type: nextType,
-        merchant: merchant !== undefined ? merchant.trim() : existing.merchant,
-        description: description !== undefined ? description : existing.description,
-        categoryId: nextCategoryId,
-        paymentMethod: paymentMethod || existing.paymentMethod,
-        date: nextDate,
-        notes: notes !== undefined ? notes : existing.notes,
-      },
-      include: { category: true, paymentSource: true },
+      const nextTx = await tx.transaction.update({
+        where: { id: existing.id },
+        data: {
+          amount: parsedAmount,
+          type: nextType,
+          merchant: merchant !== undefined ? merchant : existing.merchant,
+          description: description !== undefined ? description : existing.description,
+          categoryId: nextCategoryId,
+          paymentMethod: paymentMethod || existing.paymentMethod,
+          date: nextDate,
+          notes: notes !== undefined ? notes : existing.notes,
+        },
+        include: {
+          category: {
+            select: { id: true, name: true, icon: true, color: true, type: true },
+          },
+          paymentSource: {
+            select: { id: true, name: true, type: true, provider: true },
+          },
+        },
+      });
+
+      if (nextType === "EXPENSE") {
+        const newMonth = getCurrentMonthString(nextDate);
+        const newBudget = await tx.budget.findUnique({
+          where: { userId_month: { userId: user.id, month: newMonth } },
+          include: { allocations: { where: { categoryId: nextCategoryId } } },
+        });
+        if (newBudget) {
+          if (newBudget.allocations[0]) {
+            await tx.budgetAllocation.update({
+              where: { id: newBudget.allocations[0].id },
+              data: { spentAmount: { increment: parsedAmount } },
+            });
+          }
+          await tx.budget.update({
+            where: { id: newBudget.id },
+            data: { totalSpent: { increment: parsedAmount } },
+          });
+        }
+      }
+
+      return nextTx;
     });
 
-    // 3. Apply new expense impact to new budget month/category
-    if (nextType === "EXPENSE") {
-      const newMonth = getCurrentMonthString(nextDate);
-      const newBudget = await prisma.budget.findUnique({
-        where: { userId_month: { userId: user.id, month: newMonth } },
-        include: { allocations: { where: { categoryId: nextCategoryId } } },
-      });
-      if (newBudget) {
-        if (newBudget.allocations[0]) {
-          await prisma.budgetAllocation.update({
-            where: { id: newBudget.allocations[0].id },
-            data: {
-              spentAmount: newBudget.allocations[0].spentAmount + parsedAmount,
-            },
-          });
-        }
-        await prisma.budget.update({
-          where: { id: newBudget.id },
-          data: { totalSpent: newBudget.totalSpent + parsedAmount },
-        });
-      }
-    }
+    await writeAuditLog({
+      userId: user.id,
+      action: "UPDATE_TRANSACTION",
+      entityType: "Transaction",
+      entityId: updated.id,
+      details: { amount: parsedAmount, type: nextType },
+      ipAddress: ip,
+    });
 
     return NextResponse.json({ success: true, transaction: updated });
-  } catch (error: any) {
-    console.error("Update transaction error:", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return safeServerError("PUT /api/transactions", error);
   }
 }

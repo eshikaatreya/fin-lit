@@ -29,9 +29,10 @@ interface NotificationItem {
   createdAt: string;
 }
 
-export default function Navbar() {
+export default function Navbar({ authenticated = true }: { authenticated?: boolean }) {
   const pathname = usePathname();
   const isAuthPage =
+    !authenticated ||
     pathname === "/login" ||
     pathname === "/signup" ||
     pathname === "/forgot-password" ||
